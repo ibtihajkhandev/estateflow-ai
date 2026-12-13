@@ -1,0 +1,220 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+          'ownerId', 'mlsId', 'title', 'zone', 'type', 'beds', 'baths',
+          'areaLabel', 'specsSummary', 'pricePkrCr', 'priceLabel', 'status',
+          'views', 'qualifiedOffers', 'escrowNote', 'featured', 'isDemo',
+          'description', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'mlsId', 'title', 'zone', 'type', 'beds', 'baths',
+          'areaLabel', 'specsSummary', 'pricePkrCr', 'priceLabel', 'status',
+          'views', 'qualifiedOffers', 'escrowNote', 'imageUrl', 'imageStoragePath',
+          'featured', 'isDemo', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.mlsId is string && data.mlsId.size() >= 1 && data.mlsId.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 80
+        && data.type in ['Villa', 'Penthouse', 'Residence', 'Commercial']
+        && data.beds is number && data.beds >= 0 && data.beds <= 50
+        && data.baths is number && data.baths >= 0 && data.baths <= 50
+        && data.areaLabel is string && data.areaLabel.size() >= 1 && data.areaLabel.size() <= 60
+        && data.specsSummary is string && data.specsSummary.size() >= 1 && data.specsSummary.size() <= 240
+        && data.pricePkrCr is number && data.pricePkrCr > 0 && data.pricePkrCr <= 10000
+        && data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 60
+        && data.status in ['Active', 'Pending Offer', 'Under Offer', 'Sold']
+        && data.views is number && data.views >= 0
+        && data.qualifiedOffers is number && data.qualifiedOffers >= 0
+        && data.escrowNote is string && data.escrowNote.size() <= 120
+        && isValidOptionalString(data, 'imageUrl', 1000)
+        && isValidOptionalString(data, 'imageStoragePath', 300)
+        && data.featured is bool
+        && data.isDemo is bool
+        && data.description is string && data.description.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'ownerId', 'initials', 'name', 'segment', 'email', 'phone',
+          'targetAsset', 'targetSpecs', 'zone', 'budgetPkrCr', 'budgetLabel',
+          'financingNote', 'aiMatch', 'status', 'source', 'isDemo',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'initials', 'name', 'segment', 'email', 'phone',
+          'targetAsset', 'targetSpecs', 'zone', 'budgetPkrCr', 'budgetLabel',
+          'financingNote', 'aiMatch', 'status', 'source', 'isDemo',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.segment is string && data.segment.size() <= 80
+        && data.email is string && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && data.targetAsset is string && data.targetAsset.size() <= 160
+        && data.targetSpecs is string && data.targetSpecs.size() <= 160
+        && data.zone is string && data.zone.size() <= 80
+        && data.budgetPkrCr is number && data.budgetPkrCr >= 0 && data.budgetPkrCr <= 10000
+        && data.budgetLabel is string && data.budgetLabel.size() <= 60
+        && data.financingNote is string && data.financingNote.size() <= 120
+        && data.aiMatch is number && data.aiMatch >= 0 && data.aiMatch <= 100
+        && data.status in ['New', 'Contacted', 'Qualified', 'Closed']
+        && data.source is string && data.source.size() <= 60
+        && data.isDemo is bool
+        && data.notes is list && data.notes.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'summary', 'category', 'isDemo', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'summary', 'category', 'isDemo',
+          'relatedLeadId', 'relatedPropertyId', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.summary is string && data.summary.size() <= 600
+        && data.category in ['qualification', 'viewing', 'valuation']
+        && data.isDemo is bool
+        && isValidOptionalString(data, 'relatedLeadId', 128)
+        && isValidOptionalString(data, 'relatedPropertyId', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'agencyName', 'adminName', 'adminRole',
+          'officeLocation', 'currencyDisplay', 'aiIntentThreshold', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'agencyName', 'adminName', 'adminRole',
+          'officeLocation', 'currencyDisplay', 'aiIntentThreshold', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.agencyName is string && data.agencyName.size() >= 1 && data.agencyName.size() <= 120
+        && data.adminName is string && data.adminName.size() >= 1 && data.adminName.size() <= 100
+        && data.adminRole is string && data.adminRole.size() <= 100
+        && data.officeLocation is string && data.officeLocation.size() <= 160
+        && data.currencyDisplay == 'PKR Cr'
+        && data.aiIntentThreshold is number && data.aiIntentThreshold >= 50 && data.aiIntentThreshold <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(propertyId)
+        && isValidProperty(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(propertyId)
+        && isOwner(existing().ownerId)
+        && isValidProperty(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mlsId', 'title', 'zone', 'type', 'beds', 'baths',
+          'areaLabel', 'specsSummary', 'pricePkrCr', 'priceLabel', 'status',
+          'views', 'qualifiedOffers', 'escrowNote', 'imageUrl', 'imageStoragePath',
+          'featured', 'description', 'updatedAt'
+        ]);
+      allow delete: if isValidId(propertyId) && isOwner(existing().ownerId);
+    }
+
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(leadId)
+        && isOwner(existing().ownerId)
+        && isValidLead(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'initials', 'name', 'segment', 'email', 'phone',
+          'targetAsset', 'targetSpecs', 'zone', 'budgetPkrCr', 'budgetLabel',
+          'financingNote', 'aiMatch', 'status', 'source', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(leadId) && isOwner(existing().ownerId);
+    }
+
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(activityId) && isOwner(existing().ownerId);
+    }
+
+    match /settings/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isOwner(existing().ownerId)
+        && isValidSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'agencyName', 'adminName', 'adminRole', 'officeLocation',
+          'currencyDisplay', 'aiIntentThreshold', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

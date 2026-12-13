@@ -1,0 +1,20 @@
+node_modules/
+build/
+dist/
+coverage/
+.vercel/
+.DS_Store
+*.log
+*.tsbuildinfo
+
+# Environment variables and secrets
+.env*
+!.env.example
+
+# Private keys & service account credentials
+*.pem
+*service-account*.json
+*serviceAccount*.json
+firebase-adminsdk-*.json
+credentials*.json
+firebase-applet-config.json

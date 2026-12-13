@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "Property": {
+      "title": "Property",
+      "description": "A real estate listing owned by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "mlsId": {
+          "type": "string",
+          "description": "Reference ID for the property listing.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "description": "Listing headline.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "zone": {
+          "type": "string",
+          "description": "Karachi neighborhood or sector.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Villa", "Penthouse", "Residence", "Commercial"]
+        },
+        "beds": { "type": "number" },
+        "baths": { "type": "number" },
+        "areaLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "specsSummary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "pricePkrCr": { "type": "number" },
+        "priceLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Pending Offer", "Under Offer", "Sold"]
+        },
+        "views": { "type": "number" },
+        "qualifiedOffers": { "type": "number" },
+        "escrowNote": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "imageStoragePath": { "type": "string", "maxLength": 300 },
+        "featured": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "mlsId",
+        "title",
+        "zone",
+        "type",
+        "beds",
+        "baths",
+        "areaLabel",
+        "specsSummary",
+        "pricePkrCr",
+        "priceLabel",
+        "status",
+        "views",
+        "qualifiedOffers",
+        "escrowNote",
+        "featured",
+        "isDemo",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "A buyer inquiry tracked inside Leads CRM.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "segment": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "targetAsset": { "type": "string", "maxLength": 160 },
+        "targetSpecs": { "type": "string", "maxLength": 160 },
+        "zone": { "type": "string", "maxLength": 80 },
+        "budgetPkrCr": { "type": "number" },
+        "budgetLabel": { "type": "string", "maxLength": 60 },
+        "financingNote": { "type": "string", "maxLength": 120 },
+        "aiMatch": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Contacted", "Qualified", "Closed"]
+        },
+        "source": { "type": "string", "maxLength": 60 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "initials",
+        "name",
+        "segment",
+        "email",
+        "phone",
+        "targetAsset",
+        "targetSpecs",
+        "zone",
+        "budgetPkrCr",
+        "budgetLabel",
+        "financingNote",
+        "aiMatch",
+        "status",
+        "source",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "An activity log entry for property, lead, or AI workflow events.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "category": {
+          "type": "string",
+          "enum": ["qualification", "viewing", "valuation"]
+        },
+        "isDemo": { "type": "boolean" },
+        "relatedLeadId": { "type": "string", "maxLength": 128 },
+        "relatedPropertyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "summary", "category", "isDemo", "createdAt"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Workspace preferences for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "agencyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "adminName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "adminRole": { "type": "string", "maxLength": 100 },
+        "officeLocation": { "type": "string", "maxLength": 160 },
+        "currencyDisplay": { "type": "string", "enum": ["PKR Cr"] },
+        "aiIntentThreshold": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "agencyName",
+        "adminName",
+        "adminRole",
+        "officeLocation",
+        "currencyDisplay",
+        "aiIntentThreshold",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "Real estate listings scoped to ownerId."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "CRM buyer leads scoped to ownerId."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Chronological activity log scoped to ownerId."
+    },
+    "/settings/{userId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Per-user workspace preferences keyed by Firebase Auth UID."
+    }
+  }
+}
