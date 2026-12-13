@@ -6,16 +6,24 @@
 
 ---
 
-## Screenshots
+## Demo & Screenshots
 
-_Manual screenshots will be added here after final walkthrough captures._
+### Overview Dashboard
 
-- **Sign-In Screen:** `<!-- Add screenshot: docs/screenshots/auth.png -->`
-- **Overview Dashboard:** `<!-- Add screenshot: docs/screenshots/overview.png -->`
-- **Properties Portfolio:** `<!-- Add screenshot: docs/screenshots/properties.png -->`
-- **Leads CRM:** `<!-- Add screenshot: docs/screenshots/leads-crm.png -->`
-- **AI Assistant:** `<!-- Add screenshot: docs/screenshots/ai-assistant.png -->`
-- **Analytics & Settings:** `<!-- Add screenshot: docs/screenshots/analytics.png -->`
+![EstateFlow AI Overview Dashboard](./docs/media/overview.png)
+
+### App Walkthrough Video
+
+[Watch the EstateFlow AI Walkthrough Video (MP4)](./docs/media/demo-walkthrough.mp4)
+
+> Covers Overview KPIs, Properties Portfolio (status update drawer), Leads CRM, 4-mode Gemini AI Assistant, Analytics, Settings, and Notifications.
+
+<!-- Optional additional screenshots you can add later:
+- docs/media/properties.png
+- docs/media/leads-crm.png
+- docs/media/ai-assistant.png
+- docs/media/analytics.png
+-->
 
 ---
 
@@ -67,17 +75,76 @@ All AI actions are executed server-side via `POST /api/ai/assist` using the `@go
 
 ## Architecture Overview
 
-1. **Client (React SPA):** Authenticates users with Firebase Auth, subscribes directly to user-scoped Firestore collections (`properties`, `leads`, `activities`, `settings`), and uploads property images to Firebase Storage.
-2. **Backend (Express API):** Serves the frontend (Vite middleware in dev, static `dist/` in production) and exposes `/api/health` and `/api/ai/assist`.
-3. **AI Request Flow:**
-   - The frontend attaches the authenticated user's Firebase ID token in `Authorization: Bearer <token>` and sends a compact, sanitized snapshot of the user's current Firestore `properties` and `leads` in the request body.
-   - The Express backend does **not** independently query Firestore. It verifies the ID token with `firebase-admin`, enforces rate limiting, validates/caps the prompt and context, calls Gemini with the server-side `GEMINI_API_KEY`, and returns the response.
+```mermaid
+flowchart TB
+    subgraph Client["Frontend — React 19 + TypeScript + Vite"]
+        UI["Dashboard UI\nOverview · Properties · Leads CRM\nAI Assistant · Analytics · Settings"]
+        AuthCtx["AuthContext\n(Google & Email/Password)"]
+        FbClient["Firebase Client SDK\n(properties · leads · activities · settings)"]
+    end
+
+    subgraph Firebase["Firebase Services (Spark Plan Compatible)"]
+        FbAuth["Firebase Authentication\n(ID Tokens)"]
+        Firestore["Cloud Firestore\nOwner-scoped Security Rules\n(ownerId == request.auth.uid)"]
+        Storage["Firebase Storage\nproperties/{uid}/**\n(image/*, < 5 MB)"]
+    end
+
+    subgraph Backend["Backend — Express.js (server.ts)"]
+        Health["GET /api/health\nStatus & Active Model"]
+        Verify["Firebase Admin Middleware\nverifyIdToken()"]
+        Limiter["Rate Limiter\n15 req / 60s per UID"]
+        Sanitize["Input Validation &\nContext Sanitizer (max 40)"]
+        AiRoute["POST /api/ai/assist\n(4 AI Modes)"]
+    end
+
+    Gemini["Google Gemini API\n@google/genai\n(gemini-3.8-flash)"]
+
+    UI --> AuthCtx
+    AuthCtx <--> FbAuth
+    UI <--> FbClient
+    FbClient <--> Firestore
+    FbClient <--> Storage
+    UI -->|"GET /api/health"| Health
+    UI -->|"POST + Bearer ID Token\n+ Sanitized Workspace Snapshot"| Verify
+    Verify --> Limiter --> Sanitize --> AiRoute
+    AiRoute <-->|"GEMINI_API_KEY\n(server-side only)"| Gemini
+```
+
+### AI Request Sequence
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as React Frontend
+    participant Auth as Firebase Auth
+    participant API as Express Server
+    participant Gemini as Google Gemini API
+    participant DB as Cloud Firestore
+
+    User->>App: Run prompt (Chat / Qualify / Estimate / Copywriter)
+    App->>Auth: getIdToken()
+    Auth-->>App: Firebase ID Token
+    App->>API: POST /api/ai/assist (Bearer Token + prompt + compact context)
+    API->>API: verifyIdToken() via firebase-admin
+    API->>API: Enforce rate limit (15/min) & sanitize payload
+    API->>Gemini: generateContent(model, systemInstruction, context)
+    Gemini-->>API: Text or Structured JSON response
+    API-->>App: Validated response (+ model metadata)
+    App->>DB: Save activity log to activities collection
+    App-->>User: Render AI response
+```
+
+> **Important:** The Express backend does **not** independently query Firestore. It receives a compact, sanitized snapshot of the authenticated user's current `properties` and `leads` in the request body from the frontend.
 
 ---
 
 ## Project Folder Structure
 
 ```text
+├── docs/
+│   └── media/
+│       ├── overview.png            # Overview dashboard screenshot
+│       └── demo-walkthrough.mp4    # Full app walkthrough video
 ├── server.ts                       # Express server, auth middleware, rate limiter, Gemini API endpoint
 ├── firestore.rules                 # Owner-scoped Cloud Firestore security rules
 ├── storage.rules                   # Owner-scoped Firebase Storage rules (image/*, < 5 MB)
