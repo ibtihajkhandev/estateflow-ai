@@ -1,18 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;
   method?: string;
-}
-
-interface VercelResponse extends ServerResponse {
-  status: (code: number) => VercelResponse;
-  json: (body: unknown) => VercelResponse;
 }
 
 const MAX_PROMPT_LENGTH = 4000;
@@ -30,6 +22,29 @@ const VALID_MODES = new Set<AiMode>([
   'valuation_estimate',
   'draft_listing',
 ]);
+
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+  if (res.writableEnded) return;
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(payload));
+}
+
+async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>> {
+  if (req.body && typeof req.body === 'object') {
+    return req.body as Record<string, unknown>;
+  }
+  if (typeof req.body === 'string' && req.body.trim()) {
+    return JSON.parse(req.body) as Record<string, unknown>;
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf-8').trim();
+  if (!raw) return {};
+  return JSON.parse(raw) as Record<string, unknown>;
+}
 
 function getConfiguredModel(): string {
   const fromEnv = process.env.GEMINI_MODEL?.trim();
@@ -70,17 +85,6 @@ function getFirebaseProjectId(): string | undefined {
     }
   }
   return undefined;
-}
-
-function ensureFirebaseAdmin(): boolean {
-  if (getApps().length > 0) {
-    getApp();
-    return true;
-  }
-  const projectId = getFirebaseProjectId();
-  if (!projectId) return false;
-  initializeApp({ projectId });
-  return true;
 }
 
 function sanitizeContext(raw: unknown): Record<string, unknown> {
@@ -158,7 +162,8 @@ function resolveGeminiHttpError(error: unknown): { status: number; message: stri
   if (errObj?.status === 401 || errObj?.status === 403) {
     return {
       status: 502,
-      message: 'Gemini API authentication failed. Check server-side GEMINI_API_KEY configuration.',
+      message:
+        'Gemini API authentication failed. Check server-side GEMINI_API_KEY configuration.',
     };
   }
   return { status: 500, message: rawMessage };
@@ -180,62 +185,81 @@ function checkRateLimit(uid: string): number | null {
 
 export default async function handler(
   req: VercelRequest,
-  res: VercelResponse
+  res: ServerResponse
 ): Promise<void> {
-  if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed. Use POST.' });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required. Missing Bearer token.' });
-    return;
-  }
-
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    res.status(401).json({ error: 'Authentication required. Empty Bearer token.' });
-    return;
-  }
-
-  if (!ensureFirebaseAdmin()) {
-    res.status(503).json({
-      error: 'Firebase project ID is not configured on the server. Set FIREBASE_PROJECT_ID or VITE_FIREBASE_PROJECT_ID in Vercel Environment Variables.',
-    });
-    return;
-  }
-
-  let uid: string;
   try {
-    const decoded = await getAuth().verifyIdToken(token);
-    uid = decoded.uid;
-  } catch {
-    res.status(401).json({
-      error: 'Invalid or expired authentication session. Please sign in again.',
-    });
-    return;
-  }
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Method not allowed. Use POST.' });
+      return;
+    }
 
-  const retryAfter = checkRateLimit(uid);
-  if (retryAfter !== null) {
-    res.setHeader('Retry-After', String(retryAfter));
-    res.status(429).json({
-      error: `Rate limit exceeded. Please wait ${retryAfter}s before sending another AI request.`,
-    });
-    return;
-  }
+    const authHeader = req.headers.authorization;
+    if (
+      !authHeader ||
+      typeof authHeader !== 'string' ||
+      !authHeader.startsWith('Bearer ')
+    ) {
+      sendJson(res, 401, {
+        error: 'Authentication required. Missing Bearer token.',
+      });
+      return;
+    }
 
-  try {
-    const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body ?? {}) as {
-      mode?: unknown;
-      prompt?: unknown;
-      context?: unknown;
-    };
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      sendJson(res, 401, {
+        error: 'Authentication required. Empty Bearer token.',
+      });
+      return;
+    }
 
+    const projectId = getFirebaseProjectId();
+    if (!projectId) {
+      sendJson(res, 503, {
+        error:
+          'Firebase project ID is not configured on the server. Set FIREBASE_PROJECT_ID or VITE_FIREBASE_PROJECT_ID in Vercel Environment Variables.',
+      });
+      return;
+    }
+
+    // Load firebase-admin dynamically inside try/catch so any runtime import error returns clear JSON
+    const { getApp, getApps, initializeApp } = await import('firebase-admin/app');
+    const { getAuth } = await import('firebase-admin/auth');
+
+    if (getApps().length === 0) {
+      initializeApp({ projectId });
+    } else {
+      getApp();
+    }
+
+    let uid: string;
+    try {
+      const decoded = await getAuth().verifyIdToken(token);
+      uid = decoded.uid;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : 'unknown';
+      sendJson(res, 401, {
+        error: `Invalid or expired authentication session (${code}). Please sign in again.`,
+      });
+      return;
+    }
+
+    const retryAfter = checkRateLimit(uid);
+    if (retryAfter !== null) {
+      res.setHeader('Retry-After', String(retryAfter));
+      sendJson(res, 429, {
+        error: `Rate limit exceeded. Please wait ${retryAfter}s before sending another AI request.`,
+      });
+      return;
+    }
+
+    const body = await readJsonBody(req);
     const rawMode = body.mode;
     if (typeof rawMode !== 'string' || !VALID_MODES.has(rawMode as AiMode)) {
-      res.status(400).json({
+      sendJson(res, 400, {
         error:
           'Invalid mode. Expected one of: chat, qualify_lead, valuation_estimate, draft_listing.',
       });
@@ -244,13 +268,13 @@ export default async function handler(
     const selectedMode = rawMode as AiMode;
 
     if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
-      res.status(400).json({ error: 'A non-empty prompt is required.' });
+      sendJson(res, 400, { error: 'A non-empty prompt is required.' });
       return;
     }
 
     const prompt = body.prompt.trim();
     if (prompt.length > MAX_PROMPT_LENGTH) {
-      res.status(400).json({
+      sendJson(res, 400, {
         error: `Prompt exceeds the maximum allowed length of ${MAX_PROMPT_LENGTH} characters.`,
       });
       return;
@@ -258,13 +282,14 @@ export default async function handler(
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
-      res.status(503).json({
+      sendJson(res, 503, {
         error:
           'GEMINI_API_KEY is not configured on Vercel. Add it in Project Settings → Environment Variables and redeploy.',
       });
       return;
     }
 
+    const { GoogleGenAI, Type } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey });
     const model = getConfiguredModel();
     const safeContext = sanitizeContext(body.context);
@@ -300,7 +325,8 @@ export default async function handler(
               },
               financingReadiness: {
                 type: Type.STRING,
-                description: 'Unverified assessment based strictly on stated inquiry details',
+                description:
+                  'Unverified assessment based strictly on stated inquiry details',
               },
               matchedMlsIds: {
                 type: Type.ARRAY,
@@ -331,7 +357,7 @@ export default async function handler(
 
       const rawText = (response.text ?? '').trim();
       if (!rawText) {
-        res.status(502).json({
+        sendJson(res, 502, {
           error: 'Gemini returned an empty response. Please try again.',
         });
         return;
@@ -341,13 +367,13 @@ export default async function handler(
       try {
         parsed = JSON.parse(rawText);
       } catch {
-        res.status(502).json({
+        sendJson(res, 502, {
           error: 'Gemini returned malformed JSON for lead qualification. Please retry.',
         });
         return;
       }
 
-      res.status(200).json({
+      sendJson(res, 200, {
         mode: selectedMode,
         model,
         structured: parsed,
@@ -366,19 +392,19 @@ export default async function handler(
 
     const replyText = (response.text ?? '').trim();
     if (!replyText) {
-      res.status(502).json({
+      sendJson(res, 502, {
         error: 'Gemini returned an empty response. Please try again.',
       });
       return;
     }
 
-    res.status(200).json({
+    sendJson(res, 200, {
       mode: selectedMode,
       model,
       text: replyText,
     });
   } catch (error) {
     const { status, message } = resolveGeminiHttpError(error);
-    res.status(status).json({ error: message });
+    sendJson(res, status, { error: message });
   }
 }
