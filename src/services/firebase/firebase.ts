@@ -7,7 +7,23 @@ import {
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import appletFirebaseConfig from '../../../firebase-applet-config.json';
+
+interface FirebaseAppletConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+}
+
+const configModules = import.meta.glob<FirebaseAppletConfig>(
+  '../../../firebase-applet-config.json',
+  { eager: true, import: 'default' }
+);
+const appletFirebaseConfig: FirebaseAppletConfig =
+  Object.values(configModules)[0] ?? {};
 
 function pickValid(envVal: unknown, fallback: string, isValid: (v: string) => boolean): string {
   if (typeof envVal === 'string') {
@@ -26,39 +42,39 @@ const isNotPlaceholder = (v: string) =>
 const firebaseConfig = {
   apiKey: pickValid(
     import.meta.env.VITE_FIREBASE_API_KEY,
-    appletFirebaseConfig.apiKey,
+    appletFirebaseConfig.apiKey ?? '',
     (v) => isNotPlaceholder(v) && /^AIza[0-9A-Za-z_-]{30,}$/.test(v)
   ),
   authDomain: pickValid(
     import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    appletFirebaseConfig.authDomain,
+    appletFirebaseConfig.authDomain ?? '',
     (v) => isNotPlaceholder(v) && v.includes('.')
   ),
   projectId: pickValid(
     import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    appletFirebaseConfig.projectId,
+    appletFirebaseConfig.projectId ?? '',
     (v) => isNotPlaceholder(v) && /^[a-z0-9-]+$/.test(v)
   ),
   storageBucket: pickValid(
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    appletFirebaseConfig.storageBucket,
+    appletFirebaseConfig.storageBucket ?? '',
     (v) => isNotPlaceholder(v) && v.includes('.')
   ),
   messagingSenderId: pickValid(
     import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appletFirebaseConfig.messagingSenderId,
+    appletFirebaseConfig.messagingSenderId ?? '',
     (v) => /^\d{6,}$/.test(v)
   ),
   appId: pickValid(
     import.meta.env.VITE_FIREBASE_APP_ID,
-    appletFirebaseConfig.appId,
+    appletFirebaseConfig.appId ?? '',
     (v) => /^\d+:\d+:web:[0-9a-f]+$/i.test(v)
   ),
 };
 
 const databaseId = pickValid(
   import.meta.env.VITE_FIREBASE_DATABASE_ID,
-  appletFirebaseConfig.firestoreDatabaseId,
+  appletFirebaseConfig.firestoreDatabaseId ?? '',
   (v) => isNotPlaceholder(v) && v.length >= 2
 );
 

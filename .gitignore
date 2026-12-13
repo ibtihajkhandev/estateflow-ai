@@ -17,4 +17,3 @@ coverage/
 *serviceAccount*.json
 firebase-adminsdk-*.json
 credentials*.json
-firebase-applet-config.json
