@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -11,8 +12,11 @@ const MAX_PROMPT_LENGTH = 4000;
 const MAX_CONTEXT_ITEMS = 40;
 const AI_RATE_LIMIT_MAX = 15;
 const AI_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 const aiRequestBuckets = new Map<string, { count: number; resetAt: number }>();
+let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
 
 type AiMode = 'chat' | 'qualify_lead' | 'valuation_estimate' | 'draft_listing';
 
@@ -85,6 +89,104 @@ function getFirebaseProjectId(): string | undefined {
     }
   }
   return undefined;
+}
+
+function base64UrlDecode(segment: string): Buffer {
+  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized.padEnd(
+    normalized.length + ((4 - (normalized.length % 4)) % 4),
+    '='
+  );
+  return Buffer.from(padded, 'base64');
+}
+
+async function getGooglePublicCerts(): Promise<Record<string, string>> {
+  if (cachedCerts && Date.now() < cachedCerts.expiresAt) {
+    return cachedCerts.certs;
+  }
+
+  const resp = await fetch(GOOGLE_CERTS_URL);
+  if (!resp.ok) {
+    throw new Error('Unable to fetch Google public certificates for token verification.');
+  }
+
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  cachedCerts = {
+    certs,
+    expiresAt: Date.now() + Math.max(60, maxAgeSec) * 1000,
+  };
+  return certs;
+}
+
+/**
+ * Verifies a Firebase Auth ID token using Google's public X.509 certificates
+ * and Node's built-in crypto module (avoids jwks-rsa/jose ESM incompatibilities).
+ */
+async function verifyFirebaseIdToken(
+  token: string,
+  projectId: string
+): Promise<{ uid: string; email?: string }> {
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed JWT');
+  }
+
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const header = JSON.parse(base64UrlDecode(headerB64).toString('utf-8')) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    throw new Error('Invalid token header');
+  }
+
+  const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf-8')) as {
+    iss?: string;
+    aud?: string;
+    exp?: number;
+    iat?: number;
+    sub?: string;
+    email?: string;
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+
+  if (payload.aud !== projectId) {
+    throw new Error('Token audience mismatch');
+  }
+  if (payload.iss !== expectedIssuer) {
+    throw new Error('Token issuer mismatch');
+  }
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+    throw new Error('Token expired');
+  }
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+    throw new Error('Token issued-at invalid');
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 128) {
+    throw new Error('Token subject invalid');
+  }
+
+  const certs = await getGooglePublicCerts();
+  const cert = certs[header.kid];
+  if (!cert) {
+    throw new Error('Unknown token signing key');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+
+  const signature = base64UrlDecode(signatureB64);
+  if (!verifier.verify(cert, signature)) {
+    throw new Error('Invalid token signature');
+  }
+
+  return { uid: payload.sub, email: payload.email };
 }
 
 function sanitizeContext(raw: unknown): Record<string, unknown> {
@@ -222,27 +324,14 @@ export default async function handler(
       return;
     }
 
-    // Load firebase-admin dynamically inside try/catch so any runtime import error returns clear JSON
-    const { getApp, getApps, initializeApp } = await import('firebase-admin/app');
-    const { getAuth } = await import('firebase-admin/auth');
-
-    if (getApps().length === 0) {
-      initializeApp({ projectId });
-    } else {
-      getApp();
-    }
-
     let uid: string;
     try {
-      const decoded = await getAuth().verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token, projectId);
       uid = decoded.uid;
     } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code: unknown }).code)
-          : 'unknown';
+      const reason = err instanceof Error ? err.message : 'invalid';
       sendJson(res, 401, {
-        error: `Invalid or expired authentication session (${code}). Please sign in again.`,
+        error: `Invalid or expired authentication session (${reason}). Please sign in again.`,
       });
       return;
     }
