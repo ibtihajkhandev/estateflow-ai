@@ -39,25 +39,29 @@
   - Optional manual **Load Sample Karachi Data** button (never auto-inserted).
 - **Leads CRM (Cloud Firestore)**
   - Create, edit, search, filter, update stage (`New`, `Contacted`, `Qualified`, `Closed`), and delete buyer leads.
-  - Timestamped lead notes (`WhatsApp`, `Phone`, `Viewing`) stored per lead (capped at 50 notes).
+  - **Follow-up reminder dates** (`followUpDate`) with inline date picker, overdue/due-today badges in Table and Pipeline views, and a dedicated **Overdue** filter tab.
+  - Timestamped lead notes (`WhatsApp`, `Phone`, `AI`, `Viewing`) stored per lead (capped at 50 notes).
   - Activity events recorded automatically in the `activities` collection.
-- **Overview & Analytics**
-  - KPI cards, **6 Weeks / 6 Months** lead creation trend chart, Lead Status Mix donut chart, Karachi location breakdown, lead source distribution, and pipeline stage summary—all calculated directly from live Firestore records.
+- **Overview, Live Alerts & Analytics**
+  - KPI cards with non-wrapping PKR figures and overdue follow-up indicator.
+  - Interactive **6 Weeks / 6 Months** lead creation trend chart (full-column hover crosshair & dynamic tooltip) and **Lead Status Mix** donut chart with live segment center readout.
+  - **Live Notifications** generated from overdue/due-today follow-ups, high-intent unconverted leads, and recent Firestore activity events (read state persisted locally per user).
+  - Karachi location breakdown, lead source distribution, and pipeline stage summary—all calculated directly from live Firestore records.
 - **Workspace Settings & Export**
   - Per-user settings persisted in `settings/{uid}` (agency profile and AI qualification threshold).
   - Live AI configuration status fetched from `GET /api/health` (no API key input in the browser).
-  - CSV and print-friendly report export modal.
+  - CSV (formula-escaped) and print-friendly report export modal.
 
 ---
 
 ## Four Gemini AI Workflows
 
-All AI actions are executed server-side via `POST /api/ai/assist` using the `@google/genai` SDK (default model: `gemini-3.8-flash`, configurable via `GEMINI_MODEL`).
+All AI actions are executed server-side via `POST /api/ai/assist` using the `@google/genai` SDK (default model: `gemini-3.8-flash`, configurable via `GEMINI_MODEL`). Assistant responses include one-click **Copy** buttons and direct Firestore save actions where applicable:
 
 1. **Strategy Co-Pilot (`chat`)** — Summarizes your current portfolio and leads, suggests lead-to-listing matches, and highlights pipeline priorities.
-2. **Lead Qualification (`qualify_lead`)** — Returns structured JSON (`intentScore`, `tier`, `recommendedStatus`, `financingReadiness`, `matchedMlsIds`, `summary`, `nextAction`). Financing notes are explicitly treated as **unverified** and based solely on user-stated details.
+2. **Lead Qualification (`qualify_lead`)** — Returns structured JSON (`intentScore`, `tier`, `recommendedStatus`, `financingReadiness`, `matchedMlsIds`, `summary`, `nextAction`) with **one-click Save to Lead** (updates `aiMatch`, optional pipeline stage, and logs an AI note to Firestore). Financing notes are explicitly treated as **unverified** and based solely on user-stated details.
 3. **AI Valuation Assistant (Estimate) (`valuation_estimate`)** — Provides an **illustrative asking-price range** grounded only in the saved property records supplied in context (not an official appraisal or live market valuation).
-4. **Listing Copywriter (`draft_listing`)** — Generates concise brochure overview copy and a short manual-send WhatsApp teaser from your property specifications.
+4. **Listing Copywriter (`draft_listing`)** — Generates concise brochure overview copy and a short manual-send WhatsApp teaser with **one-click Apply to Description** to update the selected Firestore property.
 
 ---
 
@@ -66,10 +70,10 @@ All AI actions are executed server-side via `POST /api/ai/assist` using the `@go
 | Layer | Technology |
 | --- | --- |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React |
-| Backend | Express.js, TypeScript (`tsx`) |
+| Backend | Express.js (`server.ts`) & Vercel Serverless Functions (`api/`) |
 | AI | Google Gemini API (`@google/genai`, default `gemini-3.8-flash`) |
 | Auth & Database | Firebase Authentication, Cloud Firestore, Firebase Storage |
-| Auth Verification | `firebase-admin` ID token verification (`verifyIdToken`) |
+| Auth Verification | `firebase-admin` (`server.ts`) & Node `crypto` RS256 + Google X.509 certs (`api/ai/assist.ts`) |
 
 ---
 
@@ -141,31 +145,37 @@ sequenceDiagram
 ## Project Folder Structure
 
 ```text
+├── api/
+│   ├── ai/assist.ts                # Vercel serverless Gemini AI endpoint (Node crypto ID token verification)
+│   └── health.ts                   # Vercel serverless AI health check endpoint
 ├── docs/
 │   └── media/
 │       ├── overview.png            # Overview dashboard screenshot
 │       └── demo-walkthrough.mp4    # Full app walkthrough video
-├── server.ts                       # Express server, auth middleware, rate limiter, Gemini API endpoint
-├── firestore.rules                 # Owner-scoped Cloud Firestore security rules
+├── server.ts                       # Local Express server, auth middleware, rate limiter, Gemini API endpoint
+├── vercel.json                     # Vercel API & SPA rewrite rules
+├── firestore.rules                 # Owner-scoped Cloud Firestore security rules (incl. optional followUpDate)
 ├── storage.rules                   # Owner-scoped Firebase Storage rules (image/*, < 5 MB)
 ├── firebase-blueprint.json         # Firestore schema reference
 ├── .env.example                    # Environment variable template (placeholders only)
 ├── package.json                    # Scripts and dependencies
 ├── src/
-│   ├── App.tsx                     # Application shell and Firestore subscriptions
+│   ├── App.tsx                     # Application shell, live alerts, and Firestore subscriptions
 │   ├── types.ts                    # Shared TypeScript types
+│   ├── utils/followUp.ts           # Follow-up reminder status and overdue calculation helper
 │   ├── context/AuthContext.tsx     # Firebase Auth provider & ID token helper
 │   ├── data/mockData.ts            # Optional sample Karachi data & default settings
 │   ├── services/firebase/          # Firebase init, errors, properties, leads, activities, settings, storage
 │   └── components/
 │       ├── AuthScreen.tsx          # Google & Email/Password sign-in / registration
-│       ├── OverviewView.tsx        # KPIs, trend chart, status mix, recent records
+│       ├── Header.tsx              # Global search, live Firestore alerts dropdown, profile menu
+│       ├── OverviewView.tsx        # KPIs, interactive trend chart, donut readout, recent records
 │       ├── PropertiesView.tsx      # Property portfolio management & filters
-│       ├── LeadsCrmView.tsx        # Buyer CRM pipeline & actions
-│       ├── AiAssistantView.tsx     # 4-mode Gemini AI assistant UI
+│       ├── LeadsCrmView.tsx        # Buyer CRM pipeline, follow-up badges & Overdue filter
+│       ├── AiAssistantView.tsx     # 4-mode Gemini AI assistant with one-click Firestore save & copy
 │       ├── AnalyticsView.tsx       # Location, source & pipeline analytics
 │       ├── SettingsView.tsx        # Agency preferences & AI provider status
-│       └── Modals.tsx              # Add/Edit forms, drawers, delete confirmations, export, help
+│       └── Modals.tsx              # Add/Edit forms, drawers, follow-up picker, export (CSV-safe), help
 ```
 
 ---
@@ -265,16 +275,16 @@ Available scripts:
 - **Server-only AI key:** `GEMINI_API_KEY` is never exposed to the browser or client bundle.
 - **ID Token Verification:** Protected AI requests verify the Firebase ID token signature, issuer, audience, and expiration using `firebase-admin`.
 - **Rate Limiting:** In-memory per-user/IP rate limiter (`15 requests / 60s`) on `POST /api/ai/assist` returns HTTP `429` with `Retry-After`.
-- **Input & Context Sanitization:** Prompt length is capped at 4,000 characters; `properties` and `leads` context arrays are sanitized and capped at 40 records each.
+- **Input & Context Sanitization:** Request bodies are capped at 512 KB, prompt length at 4,000 characters, and `properties` / `leads` context arrays at 40 records each. Image URLs are restricted to `http:` / `https:` schemes, and exported CSV cells neutralize spreadsheet formula prefixes.
 - **Secret Hygiene:** `.gitignore` excludes `.env*` (except `.env.example`), service-account JSONs, private keys (`*.pem`), logs, and build outputs.
 
-> Note: `firebase-applet-config.json` contains **public Firebase client configuration** only (not server secrets or Admin SDK credentials). Real data security is enforced by Firebase Authentication and the deployed Firestore/Storage security rules.
+> Note: `firebase-config.json` contains **public Firebase client configuration** only (not server secrets or Admin SDK credentials). Real data security is enforced by Firebase Authentication and the deployed Firestore/Storage security rules.
 
 ---
 
 ## Known Limitations
 
-- In-memory rate limiting resets on server restart and is scoped to a single server instance.
+- In-memory rate limiting resets on server restart/cold start and is scoped to a single server instance.
 - Property valuation estimates are illustrative summaries of saved catalog records—not official appraisals or live market comparables.
 - Automated WhatsApp messaging and automated calendar viewing bookings are not implemented.
 - Email/Password authentication depends on enabling that provider in Firebase Console.
@@ -284,7 +294,6 @@ Available scripts:
 ## Future Improvements
 
 - Persistent distributed rate limiting (e.g., Redis/Upstash) for multi-instance deployments.
-- One-click save of Gemini `qualify_lead` results directly into Firestore lead documents.
 - Role-based multi-user agency workspaces and team invites.
 - Automated unit and integration test suite.
 

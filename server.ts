@@ -51,8 +51,8 @@ function isValidProjectId(id: string): boolean {
 }
 
 function getFirebaseProjectId(): string | undefined {
-  // Prefer provisioned firebase-applet-config.json so placeholder env secrets never override it
-  const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  // Prefer provisioned firebase-config.json so placeholder env secrets never override it
+  const configPath = path.resolve(__dirname, 'firebase-config.json');
   if (fs.existsSync(configPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
@@ -62,7 +62,7 @@ function getFirebaseProjectId(): string | undefined {
         return parsed.projectId.trim();
       }
     } catch (err) {
-      console.warn('Unable to read firebase-applet-config.json:', err);
+      console.warn('Unable to read firebase-config.json:', err);
     }
   }
 
@@ -140,6 +140,11 @@ function aiRateLimiter(
 ): void {
   const key = req.firebaseUid || req.ip || 'anonymous';
   const now = Date.now();
+  if (aiRequestBuckets.size > 500) {
+    for (const [k, v] of aiRequestBuckets.entries()) {
+      if (now >= v.resetAt) aiRequestBuckets.delete(k);
+    }
+  }
   const bucket = aiRequestBuckets.get(key);
 
   if (!bucket || now >= bucket.resetAt) {

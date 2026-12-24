@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   limit,
   onSnapshot,
@@ -53,6 +54,7 @@ function mapDocToLead(id: string, data: Record<string, unknown>): Lead {
       channel:
         n.channel === 'WhatsApp' ||
         n.channel === 'Phone' ||
+        n.channel === 'AI' ||
         n.channel === 'AI Demo' ||
         n.channel === 'Viewing'
           ? n.channel
@@ -89,6 +91,10 @@ function mapDocToLead(id: string, data: Record<string, unknown>): Lead {
     aiMatch: typeof data.aiMatch === 'number' ? data.aiMatch : 0,
     status,
     source: typeof data.source === 'string' ? data.source : 'Web Form',
+    followUpDate:
+      typeof data.followUpDate === 'string' && data.followUpDate.trim()
+        ? data.followUpDate.trim()
+        : undefined,
     lastActivity: formatRelativeTime(updatedAtMs ?? createdAtMs),
     notes,
     createdAtMs,
@@ -162,7 +168,8 @@ export async function createLeadRecord(
     },
   ];
 
-  const payload = {
+  const cleanFollowUp = draft.followUpDate?.trim().slice(0, 20);
+  const payload: Record<string, unknown> = {
     ownerId: userId,
     initials: buildInitials(draft.name),
     name: draft.name.trim().slice(0, 120),
@@ -183,6 +190,9 @@ export async function createLeadRecord(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (cleanFollowUp) {
+    payload.followUpDate = cleanFollowUp;
+  }
 
   try {
     await setDoc(doc(db, COLLECTION_NAME, leadId), payload);
@@ -197,6 +207,7 @@ export async function updateLeadRecord(
   draft: Omit<Lead, 'id' | 'initials' | 'lastActivity' | 'notes'>
 ): Promise<void> {
   const path = `${COLLECTION_NAME}/${leadId}`;
+  const cleanFollowUp = draft.followUpDate?.trim().slice(0, 20);
   try {
     await updateDoc(doc(db, COLLECTION_NAME, leadId), {
       initials: buildInitials(draft.name),
@@ -213,6 +224,7 @@ export async function updateLeadRecord(
       aiMatch: Math.max(0, Math.min(100, Math.round(Number(draft.aiMatch) || 0))),
       status: draft.status,
       source: draft.source.trim().slice(0, 60) || 'Web Form',
+      followUpDate: cleanFollowUp ? cleanFollowUp : deleteField(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -230,6 +242,49 @@ export async function updateLeadStatusRecord(
       status,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateLeadFollowUpRecord(
+  leadId: string,
+  followUpDate: string | null
+): Promise<void> {
+  const path = `${COLLECTION_NAME}/${leadId}`;
+  const cleanFollowUp = followUpDate?.trim().slice(0, 20);
+  try {
+    await updateDoc(doc(db, COLLECTION_NAME, leadId), {
+      followUpDate: cleanFollowUp ? cleanFollowUp : deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function applyAiQualificationRecord(
+  leadId: string,
+  existingNotes: LeadNote[],
+  params: {
+    aiMatch: number;
+    status?: LeadStatus;
+    note: LeadNote;
+  }
+): Promise<LeadNote[]> {
+  const path = `${COLLECTION_NAME}/${leadId}`;
+  const updatedNotes = [params.note, ...existingNotes].slice(0, MAX_NOTES);
+  const payload: Record<string, unknown> = {
+    aiMatch: Math.max(0, Math.min(100, Math.round(Number(params.aiMatch) || 0))),
+    notes: updatedNotes,
+    updatedAt: serverTimestamp(),
+  };
+  if (params.status) {
+    payload.status = params.status;
+  }
+  try {
+    await updateDoc(doc(db, COLLECTION_NAME, leadId), payload);
+    return updatedNotes;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

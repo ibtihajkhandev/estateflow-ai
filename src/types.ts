@@ -18,7 +18,7 @@ export interface LeadNote {
   id: string;
   timestamp: string;
   author: string;
-  channel: 'WhatsApp' | 'Phone' | 'AI Demo' | 'Viewing';
+  channel: 'WhatsApp' | 'Phone' | 'AI' | 'AI Demo' | 'Viewing';
   message: string;
 }
 
@@ -40,6 +40,7 @@ export interface Lead {
   aiMatch: number;
   status: LeadStatus;
   source: string;
+  followUpDate?: string;
   lastActivity: string;
   notes: LeadNote[];
   createdAtMs?: number;
@@ -93,6 +94,9 @@ export interface NotificationItem {
   timeAgo: string;
   unread: boolean;
   targetView: ViewId;
+  leadId?: string;
+  propertyId?: string;
+  severity?: 'alert' | 'info' | 'success';
 }
 
 export interface AgencySettings {

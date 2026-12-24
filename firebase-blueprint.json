@@ -100,6 +100,7 @@
           "enum": ["New", "Contacted", "Qualified", "Closed"]
         },
         "source": { "type": "string", "maxLength": 60 },
+        "followUpDate": { "type": "string", "maxLength": 20 },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  CalendarClock,
   CheckCircle2,
   Download,
   Image as ImageIcon,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { Lead, LeadStatus, Property, PropertyStatus } from '../types';
 import { PROPERTY_IMAGE_PRESETS } from '../data/mockData';
+import { getFollowUpState } from '../utils/followUp';
 import { PropertyImage } from './PropertyImage';
 
 /* -------------------------------------------------------------------------- */
@@ -552,6 +554,7 @@ export function LeadFormModal({
   const [financingNote, setFinancingNote] = useState('Cash Preference');
   const [source, setSource] = useState('Web Form');
   const [status, setStatus] = useState<LeadStatus>('New');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -570,6 +573,7 @@ export function LeadFormModal({
       setFinancingNote(editingLead.financingNote);
       setSource(editingLead.source);
       setStatus(editingLead.status);
+      setFollowUpDate(editingLead.followUpDate ?? '');
     } else {
       setName('');
       setSegment('Private Buyer');
@@ -581,6 +585,7 @@ export function LeadFormModal({
       setFinancingNote('Cash Preference');
       setSource('Web Form');
       setStatus('New');
+      setFollowUpDate('');
     }
   }, [open, editingLead]);
 
@@ -611,6 +616,7 @@ export function LeadFormModal({
             (status === 'Qualified' ? 90 : status === 'Contacted' ? 82 : 74),
           status,
           source: source.trim() || 'Web Form',
+          followUpDate: followUpDate.trim() || undefined,
         },
         editingLead?.id
       );
@@ -798,6 +804,29 @@ export function LeadFormModal({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-[12px] font-semibold text-on-surface-variant mb-1">
+                Follow-Up Reminder Date
+              </label>
+              <input
+                type="date"
+                value={followUpDate}
+                onChange={(e) => setFollowUpDate(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg bg-surface border border-outline-variant font-mono text-[13px] text-on-surface"
+              />
+            </div>
+            {followUpDate && (
+              <button
+                type="button"
+                onClick={() => setFollowUpDate('')}
+                className="h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container text-[12px] font-semibold text-on-surface-variant justify-self-start"
+              >
+                Clear Reminder
+              </button>
+            )}
+          </div>
+
           <div className="flex items-center justify-end gap-3 pt-2 border-t border-outline-variant">
             <button
               type="button"
@@ -896,6 +925,7 @@ interface LeadDrawerProps {
   lead: Lead | null;
   onClose: () => void;
   onStatusChange: (leadId: string, status: LeadStatus) => void;
+  onFollowUpChange: (leadId: string, followUpDate: string | null) => void;
   onEditLead: (lead: Lead) => void;
   onRequestDeleteLead: (lead: Lead) => void;
   onAddNote: (leadId: string, channel: 'WhatsApp' | 'Phone' | 'Viewing', message: string) => void;
@@ -906,6 +936,7 @@ export function LeadDrawer({
   lead,
   onClose,
   onStatusChange,
+  onFollowUpChange,
   onEditLead,
   onRequestDeleteLead,
   onAddNote,
@@ -915,6 +946,8 @@ export function LeadDrawer({
   const [channel, setChannel] = useState<'WhatsApp' | 'Phone' | 'Viewing'>('WhatsApp');
 
   if (!lead) return null;
+
+  const followUpState = getFollowUpState(lead.followUpDate, lead.status);
 
   const handleLog = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1007,7 +1040,7 @@ export function LeadDrawer({
             {/* Pipeline Stage Control */}
             <div>
               <label className="block text-[12px] font-semibold text-outline mb-2">
-                Pipeline Stage (Local State)
+                Pipeline Stage (Cloud Firestore)
               </label>
               <div className="grid grid-cols-4 gap-1.5 p-1 bg-surface-container-low rounded-lg">
                 {(['New', 'Contacted', 'Qualified', 'Closed'] as LeadStatus[]).map(
@@ -1025,6 +1058,52 @@ export function LeadDrawer({
                       {stage}
                     </button>
                   )
+                )}
+              </div>
+            </div>
+
+            {/* Follow-Up Reminder Date */}
+            <div className="p-3.5 rounded-xl bg-surface-container-low space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="drawer-followup-date"
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-on-surface"
+                >
+                  <CalendarClock className="w-3.5 h-3.5 text-primary" />
+                  <span>Follow-Up Reminder</span>
+                </label>
+                {followUpState.tone !== 'none' && (
+                  <span
+                    className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                      followUpState.tone === 'overdue'
+                        ? 'bg-error/10 text-error'
+                        : followUpState.tone === 'today'
+                        ? 'bg-amber-500/15 text-amber-800'
+                        : 'bg-secondary/10 text-secondary'
+                    }`}
+                  >
+                    {followUpState.label}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="drawer-followup-date"
+                  type="date"
+                  value={lead.followUpDate ?? ''}
+                  onChange={(e) =>
+                    onFollowUpChange(lead.id, e.target.value || null)
+                  }
+                  className="flex-1 h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant font-mono text-[12px] text-on-surface"
+                />
+                {lead.followUpDate && (
+                  <button
+                    type="button"
+                    onClick={() => onFollowUpChange(lead.id, null)}
+                    className="h-9 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-[12px] font-medium text-on-surface-variant shrink-0"
+                  >
+                    Clear
+                  </button>
                 )}
               </div>
             </div>
@@ -1061,7 +1140,7 @@ export function LeadDrawer({
             {/* Activity Notes */}
             <div>
               <div className="text-[12px] font-semibold text-outline mb-2.5">
-                Activity &amp; Follow-Up Log (Local Session)
+                Activity &amp; Follow-Up Log (Cloud Firestore)
               </div>
               <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
                 {lead.notes.map((note) => (
@@ -1109,7 +1188,7 @@ export function LeadDrawer({
             <input
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
-              placeholder={`Add local ${channel} note...`}
+              placeholder={`Add ${channel} note...`}
               className="flex-1 h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant text-[13px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25"
             />
             <button
@@ -1383,22 +1462,28 @@ export function ExportReportModal({
   const totalPortfolioCr = properties.reduce((sum, p) => sum + p.pricePkrCr, 0);
   const qualifiedCount = leads.filter((l) => l.status === 'Qualified').length;
 
+  const escapeCsvCell = (value: string): string => {
+    const str = String(value ?? '');
+    const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  };
+
   const handleDownloadCsv = () => {
-    const header = ['Demo Ref', 'Property', 'Zone', 'Status', 'Price (PKR Cr)', 'Sample Views'];
+    const header = ['Ref ID', 'Property', 'Zone', 'Status', 'Price (PKR Cr)', 'Views'];
     const rows = properties.map((p) => [
-      p.mlsId,
-      `"${p.title.replace(/"/g, '""')}"`,
-      p.zone,
-      p.status,
-      p.pricePkrCr.toFixed(2),
-      String(p.views),
+      escapeCsvCell(p.mlsId),
+      escapeCsvCell(p.title),
+      escapeCsvCell(p.zone),
+      escapeCsvCell(p.status),
+      escapeCsvCell(p.pricePkrCr.toFixed(2)),
+      escapeCsvCell(String(p.views)),
     ]);
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [header.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'estateflow-ai-demo-portfolio.csv';
+    a.download = 'estateflow-ai-portfolio.csv';
     a.click();
     URL.revokeObjectURL(url);
   };

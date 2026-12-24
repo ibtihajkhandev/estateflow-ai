@@ -91,8 +91,15 @@ function mapDocToProperty(id: string, data: Record<string, unknown>): Property {
 function sanitizeImageUrl(url?: string): string | undefined {
   if (!url) return undefined;
   const trimmed = url.trim();
-  // Never store base64 blobs inside Firestore documents
-  if (!trimmed || trimmed.startsWith('data:')) return undefined;
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
   return trimmed.slice(0, 1000);
 }
 
@@ -231,6 +238,21 @@ export async function updatePropertyStatusRecord(
     await updateDoc(doc(db, COLLECTION_NAME, propertyId), {
       status,
       escrowNote,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updatePropertyDescriptionRecord(
+  propertyId: string,
+  description: string
+): Promise<void> {
+  const path = `${COLLECTION_NAME}/${propertyId}`;
+  try {
+    await updateDoc(doc(db, COLLECTION_NAME, propertyId), {
+      description: description.trim().slice(0, 2000),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

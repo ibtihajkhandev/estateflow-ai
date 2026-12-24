@@ -1,25 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Loader2, X } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
-import {
-  DEFAULT_SETTINGS,
-  INITIAL_NOTIFICATIONS,
-} from './data/mockData';
+import { DEFAULT_SETTINGS } from './data/mockData';
 import {
   createPropertyRecord,
   deletePropertyRecord,
   seedDemoPropertiesForUser,
   subscribeProperties,
+  updatePropertyDescriptionRecord,
   updatePropertyRecord,
   updatePropertyStatusRecord,
 } from './services/firebase/properties';
 import {
   addLeadNoteRecord,
+  applyAiQualificationRecord,
   createLeadRecord,
   deleteLeadRecord,
   seedDemoLeadsForUser,
   subscribeLeads,
+  updateLeadFollowUpRecord,
   updateLeadRecord,
   updateLeadStatusRecord,
 } from './services/firebase/leads';
@@ -47,10 +47,14 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { OverviewView } from './components/OverviewView';
 import { PropertiesView } from './components/PropertiesView';
-import { LeadsCrmView } from './components/LeadsCrmView';
-import { AiAssistantView } from './components/AiAssistantView';
+import { LeadsCrmView, type CrmFilter } from './components/LeadsCrmView';
+import {
+  AiAssistantView,
+  type AiQualificationSavePayload,
+} from './components/AiAssistantView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
+import { getFollowUpState } from './utils/followUp';
 import {
   ConfirmDeleteLeadModal,
   ConfirmDeleteModal,
@@ -79,8 +83,7 @@ export default function App() {
   const [seedingLeads, setSeedingLeads] = useState(false);
 
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
-  const [notifications, setNotifications] =
-    useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
   const [aiHealth, setAiHealth] = useState<{
     configured: boolean | null;
@@ -117,8 +120,21 @@ export default function App() {
       setLeadsLoading(false);
       setLeadsError(null);
       setActivities([]);
+      setReadNotifIds([]);
       setSettings(DEFAULT_SETTINGS);
       return;
+    }
+
+    try {
+      const savedRead = localStorage.getItem(`estateflow_read_notifs_${user.uid}`);
+      if (savedRead) {
+        const parsed = JSON.parse(savedRead);
+        setReadNotifIds(Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []);
+      } else {
+        setReadNotifIds([]);
+      }
+    } catch {
+      setReadNotifIds([]);
     }
 
     setPropertiesLoading(true);
@@ -166,7 +182,7 @@ export default function App() {
     };
   }, [authReady, user]);
 
-  const [crmStatusFilter, setCrmStatusFilter] = useState<LeadStatus | 'All'>('All');
+  const [crmStatusFilter, setCrmStatusFilter] = useState<CrmFilter>('All');
 
   const [propertyFormOpen, setPropertyFormOpen] = useState(false);
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
@@ -188,7 +204,74 @@ export default function App() {
   const [aiPrefillTask, setAiPrefillTask] = useState<{
     mode: AiMode;
     prompt: string;
+    leadId?: string;
+    propertyId?: string;
   } | null>(null);
+
+  const notifications = useMemo<NotificationItem[]>(() => {
+    const readSet = new Set(readNotifIds);
+    const items: NotificationItem[] = [];
+
+    for (const lead of leads) {
+      const fu = getFollowUpState(lead.followUpDate, lead.status);
+      if (fu.tone === 'overdue' || fu.tone === 'today') {
+        const id = `fu_${lead.id}_${lead.followUpDate}`;
+        items.push({
+          id,
+          title:
+            fu.tone === 'overdue'
+              ? `Overdue Follow-Up · ${lead.name}`
+              : `Follow-Up Due Today · ${lead.name}`,
+          detail: `${lead.targetAsset || lead.zone} · ${lead.budgetLabel}`,
+          timeAgo: fu.shortLabel,
+          unread: !readSet.has(id),
+          targetView: 'leads-crm',
+          leadId: lead.id,
+          severity: fu.tone === 'overdue' ? 'alert' : 'info',
+        });
+      }
+    }
+
+    for (const lead of leads) {
+      if (
+        lead.aiMatch >= settings.aiIntentThreshold &&
+        (lead.status === 'New' || lead.status === 'Contacted')
+      ) {
+        const id = `match_${lead.id}_${lead.aiMatch}`;
+        items.push({
+          id,
+          title: `High-Intent Lead (${lead.aiMatch}%) · ${lead.name}`,
+          detail: `Stage: ${lead.status} · ${lead.budgetLabel} in ${lead.zone}`,
+          timeAgo: lead.lastActivity,
+          unread: !readSet.has(id),
+          targetView: 'leads-crm',
+          leadId: lead.id,
+          severity: 'info',
+        });
+      }
+    }
+
+    for (const act of activities.slice(0, 3)) {
+      const id = `act_${act.id}`;
+      items.push({
+        id,
+        title: act.title,
+        detail: act.summary,
+        timeAgo: act.timeAgo,
+        unread: !readSet.has(id),
+        targetView: act.relatedPropertyId
+          ? 'property-portfolio'
+          : act.relatedLeadId
+          ? 'leads-crm'
+          : 'ai-broker-assistant',
+        leadId: act.relatedLeadId,
+        propertyId: act.relatedPropertyId,
+        severity: 'success',
+      });
+    }
+
+    return items.slice(0, 10);
+  }, [leads, activities, readNotifIds, settings.aiIntentThreshold]);
 
   const [toast, setToast] = useState<string | null>(null);
 
@@ -466,10 +549,165 @@ export default function App() {
     }
   };
 
+  const handleLeadFollowUpChange = async (
+    leadId: string,
+    followUpDate: string | null
+  ) => {
+    try {
+      await updateLeadFollowUpRecord(leadId, followUpDate);
+      setSelectedLead((prev) =>
+        prev && prev.id === leadId
+          ? {
+              ...prev,
+              followUpDate: followUpDate || undefined,
+              lastActivity: 'Just now',
+            }
+          : prev
+      );
+      showToast(
+        followUpDate
+          ? `Follow-up reminder saved for ${followUpDate}`
+          : 'Follow-up reminder cleared'
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error
+          ? error.message
+          : 'Unable to update follow-up reminder.'
+      );
+    }
+  };
+
+  const handleApplyQualification = async (
+    leadId: string,
+    payload: AiQualificationSavePayload
+  ) => {
+    const target = leads.find((l) => l.id === leadId);
+    if (!target || !user) {
+      throw new Error('Selected lead not found.');
+    }
+    const authorName =
+      user.displayName?.trim() || user.email?.split('@')[0] || settings.adminName;
+    const noteText = [
+      `AI Intent Score: ${payload.intentScore}/100${
+        payload.recommendedStatus ? ` (Stage → ${payload.recommendedStatus})` : ''
+      }.`,
+      payload.summary,
+      payload.matchedMlsIds.length > 0
+        ? `Matched IDs: ${payload.matchedMlsIds.join(', ')}.`
+        : '',
+      `Next Action: ${payload.nextAction}`,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 800);
+
+    const newNote = {
+      id: `note_ai_${Date.now()}`,
+      timestamp: new Date().toLocaleDateString('en-PK', {
+        day: 'numeric',
+        month: 'short',
+      }),
+      author: `${authorName} (Gemini AI)`,
+      channel: 'AI' as const,
+      message: noteText,
+    };
+
+    const updatedNotes = await applyAiQualificationRecord(leadId, target.notes, {
+      aiMatch: payload.intentScore,
+      status: payload.recommendedStatus,
+      note: newNote,
+    });
+
+    setSelectedLead((prev) =>
+      prev && prev.id === leadId
+        ? {
+            ...prev,
+            aiMatch: payload.intentScore,
+            status: payload.recommendedStatus ?? prev.status,
+            notes: updatedNotes,
+            lastActivity: 'Just now',
+          }
+        : prev
+    );
+
+    logActivity({
+      isDemo: false,
+      title: `Saved AI Qualification · ${target.name}`,
+      summary: `Score ${payload.intentScore}/100${
+        payload.recommendedStatus ? ` · Stage set to ${payload.recommendedStatus}` : ''
+      } saved to Cloud Firestore.`,
+      category: 'qualification',
+      relatedLeadId: leadId,
+    });
+    showToast(`AI qualification saved to ${target.name}`);
+  };
+
+  const handleApplyListingCopy = async (propertyId: string, copyText: string) => {
+    const target = properties.find((p) => p.id === propertyId);
+    if (!target || !user) {
+      throw new Error('Selected property not found.');
+    }
+    const cleanCopy = copyText.trim().slice(0, 2000);
+    await updatePropertyDescriptionRecord(propertyId, cleanCopy);
+    setSelectedProperty((prev) =>
+      prev && prev.id === propertyId ? { ...prev, description: cleanCopy } : prev
+    );
+    logActivity({
+      isDemo: false,
+      title: `Applied AI Copy · ${target.mlsId}`,
+      summary: `Updated description for ${target.title} from Gemini AI.`,
+      category: 'valuation',
+      relatedPropertyId: propertyId,
+    });
+    showToast(`Updated description for ${target.mlsId}`);
+  };
+
+  const handleMarkAllRead = () => {
+    if (!user) return;
+    const nextIds = Array.from(new Set([...readNotifIds, ...notifications.map((n) => n.id)])).slice(-200);
+    setReadNotifIds(nextIds);
+    try {
+      localStorage.setItem(`estateflow_read_notifs_${user.uid}`, JSON.stringify(nextIds));
+    } catch {
+      // ignore storage quota errors
+    }
+    showToast('All alerts marked as read');
+  };
+
+  const handleSelectNotification = (item: NotificationItem) => {
+    if (user && item.unread) {
+      const nextIds = Array.from(new Set([...readNotifIds, item.id])).slice(-200);
+      setReadNotifIds(nextIds);
+      try {
+        localStorage.setItem(`estateflow_read_notifs_${user.uid}`, JSON.stringify(nextIds));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+
+    if (item.leadId) {
+      const lead = leads.find((l) => l.id === item.leadId);
+      if (lead) {
+        setSelectedLead(lead);
+        return;
+      }
+    }
+    if (item.propertyId) {
+      const prop = properties.find((p) => p.id === item.propertyId);
+      if (prop) {
+        setSelectedProperty(prop);
+        return;
+      }
+    }
+    setActiveView(item.targetView);
+  };
+
   const handleAskAiAboutLead = (lead: Lead) => {
     setSelectedLead(null);
     setAiPrefillTask({
       mode: 'qualify_lead',
+      leadId: lead.id,
       prompt: `Preview qualification for ${lead.name} (${lead.segment}), stated budget ${lead.budgetLabel}, looking for ${lead.targetAsset} in ${lead.zone}.`,
     });
     setActiveView('ai-broker-assistant');
@@ -479,6 +717,7 @@ export default function App() {
     setSelectedProperty(null);
     setAiPrefillTask({
       mode: 'draft_listing',
+      propertyId: property.id,
       prompt: `Draft sample brochure copy for ${property.title} (${property.mlsId}), asking ${property.priceLabel} in ${property.zone}.`,
     });
     setActiveView('ai-broker-assistant');
@@ -532,10 +771,8 @@ export default function App() {
           properties={properties}
           leads={leads}
           notifications={notifications}
-          onMarkAllRead={() => {
-            setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-            showToast('Demo notifications marked as read');
-          }}
+          onMarkAllRead={handleMarkAllRead}
+          onSelectNotification={handleSelectNotification}
           onSelectProperty={(prop) => setSelectedProperty(prop)}
           onSelectLead={(lead) => setSelectedLead(lead)}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
@@ -609,6 +846,8 @@ export default function App() {
               prefillTask={aiPrefillTask}
               onClearPrefill={() => setAiPrefillTask(null)}
               onLogActivity={logActivity}
+              onApplyQualification={handleApplyQualification}
+              onApplyListingCopy={handleApplyListingCopy}
             />
           )}
 
@@ -673,6 +912,9 @@ export default function App() {
         onClose={() => setSelectedLead(null)}
         onStatusChange={(id, st) => {
           void handleLeadStatusChange(id, st);
+        }}
+        onFollowUpChange={(id, dateStr) => {
+          void handleLeadFollowUpChange(id, dateStr);
         }}
         onEditLead={handleOpenEditLead}
         onRequestDeleteLead={(lead) => {

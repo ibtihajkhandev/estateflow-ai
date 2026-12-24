@@ -30,6 +30,7 @@ import type {
   TrendPeriod,
   ViewId,
 } from '../types';
+import { getFollowUpState } from '../utils/followUp';
 import { PropertyImage } from './PropertyImage';
 
 interface OverviewViewProps {
@@ -43,7 +44,7 @@ interface OverviewViewProps {
   onSelectLead: (lead: Lead) => void;
   onSelectProperty: (property: Property) => void;
   onQuickAction: (type: 'whatsapp' | 'call', lead: Lead) => void;
-  onFilterCrmByStatus: (status: LeadStatus | 'All') => void;
+  onFilterCrmByStatus: (status: LeadStatus | 'All' | 'Overdue') => void;
 }
 
 function buildPolyline(values: number[], width: number, height: number, maxVal: number) {
@@ -149,6 +150,9 @@ export function OverviewView({
   const contactedCount = leads.filter((l) => l.status === 'Contacted').length;
   const newCount = leads.filter((l) => l.status === 'New').length;
   const closedCount = leads.filter((l) => l.status === 'Closed').length;
+  const overdueLeadsCount = leads.filter(
+    (l) => getFollowUpState(l.followUpDate, l.status).tone === 'overdue'
+  ).length;
 
   const qualifiedRate =
     totalLeadsCount > 0 ? Math.round((qualifiedCount / totalLeadsCount) * 100) : 0;
@@ -289,9 +293,9 @@ export function OverviewView({
               <Building2 className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 pt-2 flex items-center justify-between w-full text-[13px] text-on-surface-variant tabular-nums">
-            <span>Catalog Asking Total</span>
-            <span className="font-mono font-semibold text-primary">
+          <div className="mt-4 pt-2 flex items-center justify-between gap-2 w-full text-[12px] text-on-surface-variant tabular-nums">
+            <span className="truncate">Catalog Total</span>
+            <span className="font-mono font-semibold text-primary whitespace-nowrap shrink-0">
               PKR {totalAskingCr.toFixed(2)} Cr
             </span>
           </div>
@@ -312,7 +316,7 @@ export function OverviewView({
                 <span className="font-display text-[32px] leading-none text-on-surface font-bold tracking-tight tabular-nums">
                   {activeListingsCount}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-secondary">
+                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-secondary whitespace-nowrap">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Available
                 </span>
               </div>
@@ -321,15 +325,14 @@ export function OverviewView({
               <KeyRound className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 pt-2 flex items-center justify-between text-[13px] text-on-surface-variant w-full tabular-nums">
-            <span>
+          <div className="mt-4 pt-2 flex items-center justify-between gap-2 text-[12px] text-on-surface-variant w-full tabular-nums">
+            <span className="whitespace-nowrap">
               <strong className="text-on-surface font-semibold">
                 {offerListingsCount}
               </strong>{' '}
               In Offer Stage
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
+            <span className="whitespace-nowrap shrink-0">
               <strong className="text-on-surface font-semibold">
                 {soldListingsCount}
               </strong>{' '}
@@ -342,7 +345,7 @@ export function OverviewView({
         <button
           type="button"
           onClick={() => {
-            onFilterCrmByStatus('All');
+            onFilterCrmByStatus(overdueLeadsCount > 0 ? 'Overdue' : 'All');
             onNavigate('leads-crm');
           }}
           className="text-left p-6 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow"
@@ -356,7 +359,7 @@ export function OverviewView({
                 <span className="font-display text-[32px] leading-none text-on-surface font-bold tracking-tight tabular-nums">
                   {totalLeadsCount}
                 </span>
-                <span className="text-[12px] font-medium text-primary">
+                <span className="text-[12px] font-medium text-primary whitespace-nowrap">
                   in CRM
                 </span>
               </div>
@@ -365,11 +368,19 @@ export function OverviewView({
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 pt-2 flex items-center justify-between text-[13px] w-full tabular-nums text-on-surface-variant">
-            <span>{newCount} New · {contactedCount} Contacted</span>
-            <span className="font-mono text-[12px] font-semibold text-primary">
-              {closedCount} Closed
+          <div className="mt-4 pt-2 flex items-center justify-between gap-2 text-[12px] w-full tabular-nums text-on-surface-variant">
+            <span className="truncate">
+              {newCount} New · {contactedCount} Contacted
             </span>
+            {overdueLeadsCount > 0 ? (
+              <span className="font-mono text-[12px] font-semibold text-error whitespace-nowrap shrink-0">
+                {overdueLeadsCount} Overdue
+              </span>
+            ) : (
+              <span className="font-mono text-[12px] font-semibold text-primary whitespace-nowrap shrink-0">
+                {closedCount} Closed
+              </span>
+            )}
           </div>
         </button>
 
@@ -388,13 +399,13 @@ export function OverviewView({
                 <span className="text-[11px] font-semibold text-outline uppercase tracking-wider">
                   Qualified Leads
                 </span>
-                <BadgeCheck className="w-3.5 h-3.5 text-secondary" />
+                <BadgeCheck className="w-3.5 h-3.5 text-secondary shrink-0" />
               </div>
               <div className="flex items-baseline gap-2.5 mt-1">
                 <span className="font-display text-[32px] leading-none text-secondary font-bold tracking-tight tabular-nums">
                   {qualifiedCount}
                 </span>
-                <span className="font-mono text-[12px] font-semibold text-secondary tabular-nums">
+                <span className="font-mono text-[12px] font-semibold text-secondary tabular-nums whitespace-nowrap">
                   {qualifiedRate}% Share
                 </span>
               </div>
@@ -403,9 +414,9 @@ export function OverviewView({
               <Sparkles className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 pt-2 flex items-center justify-between text-[13px] w-full tabular-nums">
-            <span className="text-on-surface-variant">Firestore CRM</span>
-            <span className="text-secondary font-semibold font-mono text-[12px]">
+          <div className="mt-4 pt-2 flex items-center justify-between gap-2 text-[12px] w-full tabular-nums">
+            <span className="text-on-surface-variant truncate">Firestore CRM</span>
+            <span className="text-secondary font-semibold font-mono text-[12px] whitespace-nowrap shrink-0">
               Live Sync
             </span>
           </div>
@@ -466,7 +477,10 @@ export function OverviewView({
             </div>
 
             {/* Interactive SVG Area Chart */}
-            <div className="relative w-full h-60 mt-3">
+            <div
+              className="relative w-full h-60 mt-3"
+              onMouseLeave={() => setHoveredIdx(null)}
+            >
               <svg
                 className="w-full h-full"
                 viewBox="0 0 720 220"
@@ -540,15 +554,26 @@ export function OverviewView({
                 />
 
                 {hoveredIdx !== null && webPoints[hoveredIdx] && (
-                  <line
-                    x1={webPoints[hoveredIdx].x}
-                    x2={webPoints[hoveredIdx].x}
-                    y1="20"
-                    y2="200"
-                    stroke="#64748B"
-                    strokeDasharray="3 3"
-                    strokeWidth="1"
-                  />
+                  <g>
+                    <rect
+                      x={Math.max(0, webPoints[hoveredIdx].x - 28)}
+                      y="16"
+                      width="56"
+                      height="184"
+                      rx="6"
+                      fill="#2563EB"
+                      opacity="0.05"
+                    />
+                    <line
+                      x1={webPoints[hoveredIdx].x}
+                      x2={webPoints[hoveredIdx].x}
+                      y1="16"
+                      y2="200"
+                      stroke="#64748B"
+                      strokeDasharray="3 3"
+                      strokeWidth="1.25"
+                    />
+                  </g>
                 )}
 
                 {webPoints.map((pt, idx) => (
@@ -556,46 +581,72 @@ export function OverviewView({
                     <circle
                       cx={pt.x}
                       cy={pt.y}
-                      r={hoveredIdx === idx ? 6 : 4.5}
+                      r={hoveredIdx === idx ? 7 : 4.5}
                       fill="#ffffff"
                       stroke="#2563EB"
-                      strokeWidth="2.5"
-                      className="cursor-pointer"
-                      onMouseEnter={() => setHoveredIdx(idx)}
-                      onMouseLeave={() => setHoveredIdx(null)}
+                      strokeWidth={hoveredIdx === idx ? 3 : 2.5}
+                      className="transition-all duration-150 pointer-events-none"
                     />
                     <circle
                       cx={waPoints[idx].x}
                       cy={waPoints[idx].y}
-                      r={hoveredIdx === idx ? 5.5 : 4}
+                      r={hoveredIdx === idx ? 6.5 : 4}
                       fill="#ffffff"
                       stroke="#0F766E"
-                      strokeWidth="2.5"
-                      className="cursor-pointer"
-                      onMouseEnter={() => setHoveredIdx(idx)}
-                      onMouseLeave={() => setHoveredIdx(null)}
+                      strokeWidth={hoveredIdx === idx ? 3 : 2.5}
+                      className="transition-all duration-150 pointer-events-none"
                     />
                   </g>
                 ))}
+
+                {/* Full-column invisible hover targets for effortless inspection */}
+                {webPoints.map((pt, idx) => {
+                  const prevX = idx === 0 ? 0 : (webPoints[idx - 1].x + pt.x) / 2;
+                  const nextX =
+                    idx === webPoints.length - 1
+                      ? 720
+                      : (pt.x + webPoints[idx + 1].x) / 2;
+                  return (
+                    <rect
+                      key={`hit-${idx}`}
+                      x={prevX}
+                      y="0"
+                      width={Math.max(10, nextX - prevX)}
+                      height="220"
+                      fill="transparent"
+                      className="cursor-crosshair"
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                    />
+                  );
+                })}
               </svg>
 
-              <div className="absolute top-2 right-4 bg-surface-container-lowest border border-outline-variant text-on-surface px-3 py-2 rounded-lg shadow-sm pointer-events-none text-[12px] tabular-nums">
+              <div
+                className={`absolute top-2 bg-surface-container-lowest/95 backdrop-blur-xs border border-outline-variant text-on-surface px-3 py-2 rounded-lg shadow-sm pointer-events-none text-[12px] tabular-nums transition-all duration-150 ${
+                  hoveredIdx !== null && hoveredIdx >= 3 ? 'left-4' : 'right-4'
+                }`}
+              >
                 {hoveredIdx !== null && webPoints[hoveredIdx] ? (
-                  <>
-                    <span className="font-mono font-bold text-primary">
-                      Total: {webPoints[hoveredIdx].val} · Qualified: {waPoints[hoveredIdx].val}
-                    </span>
-                    <span className="block text-outline text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-semibold text-outline">
                       {series.labels[hoveredIdx]}
-                    </span>
-                  </>
+                    </div>
+                    <div className="flex items-center gap-3 font-mono font-bold whitespace-nowrap">
+                      <span className="text-primary">
+                        Total: {webPoints[hoveredIdx].val}
+                      </span>
+                      <span className="text-secondary">
+                        Qual: {waPoints[hoveredIdx].val}
+                      </span>
+                    </div>
+                  </div>
                 ) : (
                   <>
-                    <span className="font-mono font-bold text-primary">
+                    <span className="font-mono font-bold text-primary whitespace-nowrap">
                       Live Firestore Trend
                     </span>
                     <span className="block text-outline text-[11px]">
-                      Hover points to inspect counts
+                      Hover chart columns to inspect
                     </span>
                   </>
                 )}
@@ -666,13 +717,38 @@ export function OverviewView({
                   );
                 })}
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="font-display text-[22px] text-on-surface font-bold leading-none tabular-nums">
-                  {totalLeadsCount}
-                </span>
-                <span className="text-[11px] font-semibold text-outline uppercase tracking-wider mt-1">
-                  CRM Leads
-                </span>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none transition-all duration-150">
+                {(() => {
+                  const activeSeg = segments.find((s) => s.status === hoveredSegment);
+                  if (activeSeg) {
+                    return (
+                      <>
+                        <span
+                          className="font-display text-[24px] font-bold leading-none tabular-nums"
+                          style={{ color: activeSeg.color }}
+                        >
+                          {activeSeg.count}
+                        </span>
+                        <span className="text-[11px] font-semibold text-on-surface uppercase tracking-wider mt-1">
+                          {activeSeg.label}
+                        </span>
+                        <span className="font-mono text-[10px] font-semibold text-outline tabular-nums">
+                          {activeSeg.pct}%
+                        </span>
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      <span className="font-display text-[22px] text-on-surface font-bold leading-none tabular-nums">
+                        {totalLeadsCount}
+                      </span>
+                      <span className="text-[11px] font-semibold text-outline uppercase tracking-wider mt-1">
+                        CRM Leads
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

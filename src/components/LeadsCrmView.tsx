@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   Database,
   Kanban,
   List,
@@ -16,7 +17,10 @@ import {
   User,
 } from 'lucide-react';
 import type { Lead, LeadStatus } from '../types';
+import { getFollowUpState } from '../utils/followUp';
 import { LeadStatusLabel } from './OverviewView';
+
+export type CrmFilter = LeadStatus | 'All' | 'Overdue';
 
 interface LeadsCrmViewProps {
   leads: Lead[];
@@ -24,8 +28,8 @@ interface LeadsCrmViewProps {
   error?: string | null;
   seedingDemo?: boolean;
   onSeedDemoLeads?: () => void;
-  initialStatusFilter: LeadStatus | 'All';
-  onStatusFilterChange: (status: LeadStatus | 'All') => void;
+  initialStatusFilter: CrmFilter;
+  onStatusFilterChange: (status: CrmFilter) => void;
   onOpenAddLead: () => void;
   onEditLead: (lead: Lead) => void;
   onRequestDeleteLead: (lead: Lead) => void;
@@ -35,12 +39,13 @@ interface LeadsCrmViewProps {
   onAskAiAboutLead: (lead: Lead) => void;
 }
 
-const STAGES: ('All' | LeadStatus)[] = [
+const STAGES: CrmFilter[] = [
   'All',
   'Qualified',
   'Contacted',
   'New',
   'Closed',
+  'Overdue',
 ];
 
 const BOARD_COLUMNS: LeadStatus[] = ['New', 'Contacted', 'Qualified', 'Closed'];
@@ -64,10 +69,21 @@ export function LeadsCrmView({
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'board'>('table');
 
+  const overdueCount = useMemo(
+    () =>
+      leads.filter((l) => getFollowUpState(l.followUpDate, l.status).tone === 'overdue')
+        .length,
+    [leads]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return leads.filter((l) => {
-      if (initialStatusFilter !== 'All' && l.status !== initialStatusFilter) {
+      if (initialStatusFilter === 'Overdue') {
+        if (getFollowUpState(l.followUpDate, l.status).tone !== 'overdue') {
+          return false;
+        }
+      } else if (initialStatusFilter !== 'All' && l.status !== initialStatusFilter) {
         return false;
       }
       if (
@@ -115,27 +131,44 @@ export function LeadsCrmView({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search demo buyer, property, or zone..."
+            placeholder="Search buyer, property, or Karachi zone..."
             className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface border border-outline-variant text-[13px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25"
           />
         </div>
 
         <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
           <div className="inline-flex items-center gap-1 p-1 bg-surface-container-low rounded-lg overflow-x-auto">
-            {STAGES.map((stage) => (
-              <button
-                key={stage}
-                type="button"
-                onClick={() => onStatusFilterChange(stage)}
-                className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  initialStatusFilter === stage
-                    ? 'bg-surface-container-lowest text-on-surface shadow-xs'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {stage}
-              </button>
-            ))}
+            {STAGES.map((stage) => {
+              const isOverdue = stage === 'Overdue';
+              const active = initialStatusFilter === stage;
+              return (
+                <button
+                  key={stage}
+                  type="button"
+                  onClick={() => onStatusFilterChange(stage)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? isOverdue
+                        ? 'bg-error text-white shadow-xs'
+                        : 'bg-surface-container-lowest text-on-surface shadow-xs'
+                      : isOverdue && overdueCount > 0
+                      ? 'text-error hover:bg-error/10'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <span>{stage}</span>
+                  {isOverdue && overdueCount > 0 && (
+                    <span
+                      className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                        active ? 'bg-white/25 text-white' : 'bg-error/15 text-error'
+                      }`}
+                    >
+                      {overdueCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="inline-flex items-center gap-1 p-1 bg-surface-container-low rounded-lg">
@@ -248,17 +281,20 @@ export function LeadsCrmView({
             <table className="w-full text-left border-collapse min-w-[840px]">
               <thead>
                 <tr className="bg-surface-container-low text-outline text-[11px] font-semibold uppercase tracking-wider h-11">
-                  <th className="py-2 px-4">Buyer (Demo)</th>
-                  <th className="py-2 px-4">Demo Contact &amp; Source</th>
+                  <th className="py-2 px-4">Buyer</th>
+                  <th className="py-2 px-4">Contact &amp; Source</th>
                   <th className="py-2 px-4">Target Property</th>
-                  <th className="py-2 px-4">Stated Budget (PKR)</th>
-                  <th className="py-2 px-4">AI Match (Demo)</th>
+                  <th className="py-2 px-4">Budget (PKR)</th>
+                  <th className="py-2 px-4">AI Match</th>
+                  <th className="py-2 px-4">Follow-Up</th>
                   <th className="py-2 px-4">Stage</th>
                   <th className="py-2 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/60 text-[13px]">
-                {filtered.map((lead) => (
+                {filtered.map((lead) => {
+                  const followUp = getFollowUpState(lead.followUpDate, lead.status);
+                  return (
                   <tr
                     key={lead.id}
                     onClick={() => onSelectLead(lead)}
@@ -306,8 +342,27 @@ export function LeadsCrmView({
                       </div>
                     </td>
 
-                    <td className="py-3 px-4 font-mono font-bold text-secondary tabular-nums">
-                      {lead.aiMatch}% (Demo)
+                    <td className="py-3 px-4 font-mono font-bold text-secondary tabular-nums whitespace-nowrap">
+                      {lead.aiMatch}%
+                    </td>
+
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {followUp.tone === 'none' ? (
+                        <span className="text-[12px] text-outline">—</span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold ${
+                            followUp.tone === 'overdue'
+                              ? 'bg-error/10 text-error'
+                              : followUp.tone === 'today'
+                              ? 'bg-amber-500/15 text-amber-800'
+                              : 'bg-surface-container-low text-on-surface-variant'
+                          }`}
+                        >
+                          <CalendarClock className="w-3 h-3 shrink-0" />
+                          <span>{followUp.label}</span>
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
@@ -335,7 +390,7 @@ export function LeadsCrmView({
                         <button
                           type="button"
                           onClick={() => onAskAiAboutLead(lead)}
-                          title="Preview AI Qualification (Demo)"
+                          title="Run AI Lead Qualification"
                           className="p-2 rounded-lg text-secondary hover:bg-secondary/10"
                         >
                           <Sparkles className="w-4 h-4" />
@@ -383,7 +438,8 @@ export function LeadsCrmView({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -410,33 +466,51 @@ export function LeadsCrmView({
                       No leads in {col}
                     </div>
                   ) : (
-                    colLeads.map((lead) => (
-                      <div
-                        key={lead.id}
-                        onClick={() => onSelectLead(lead)}
-                        className="p-3.5 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xs hover:shadow-sm transition-shadow cursor-pointer space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[13px] text-on-surface truncate">
-                            {lead.name}
-                          </span>
-                          <span className="font-mono text-[12px] font-bold text-secondary tabular-nums">
-                            {lead.aiMatch}% Demo
-                          </span>
+                    colLeads.map((lead) => {
+                      const followUp = getFollowUpState(lead.followUpDate, lead.status);
+                      return (
+                        <div
+                          key={lead.id}
+                          onClick={() => onSelectLead(lead)}
+                          className="p-3.5 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xs hover:shadow-sm transition-shadow cursor-pointer space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[13px] text-on-surface truncate">
+                              {lead.name}
+                            </span>
+                            <span className="font-mono text-[12px] font-bold text-secondary tabular-nums shrink-0">
+                              {lead.aiMatch}%
+                            </span>
+                          </div>
+                          <div className="text-[12px] text-on-surface-variant truncate">
+                            {lead.targetAsset}
+                          </div>
+                          <div className="flex items-center justify-between pt-1 text-[12px] tabular-nums gap-2">
+                            <span className="font-mono font-semibold text-primary whitespace-nowrap">
+                              {lead.budgetLabel}
+                            </span>
+                            {followUp.tone !== 'none' ? (
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap ${
+                                  followUp.tone === 'overdue'
+                                    ? 'bg-error/10 text-error'
+                                    : followUp.tone === 'today'
+                                    ? 'bg-amber-500/15 text-amber-800'
+                                    : 'bg-surface-container-low text-outline'
+                                }`}
+                              >
+                                <CalendarClock className="w-3 h-3 shrink-0" />
+                                <span>{followUp.shortLabel}</span>
+                              </span>
+                            ) : (
+                              <span className="text-outline truncate max-w-[110px]">
+                                {lead.zone}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[12px] text-on-surface-variant">
-                          {lead.targetAsset}
-                        </div>
-                        <div className="flex items-center justify-between pt-1 text-[12px] tabular-nums">
-                          <span className="font-mono font-semibold text-primary">
-                            {lead.budgetLabel}
-                          </span>
-                          <span className="text-outline truncate max-w-[130px]">
-                            {lead.zone}
-                          </span>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>

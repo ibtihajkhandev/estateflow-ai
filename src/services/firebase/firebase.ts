@@ -19,7 +19,7 @@ interface FirebaseAppletConfig {
 }
 
 const configModules = import.meta.glob<FirebaseAppletConfig>(
-  '../../../firebase-applet-config.json',
+  '../../../firebase-config.json',
   { eager: true, import: 'default' }
 );
 const appletFirebaseConfig: FirebaseAppletConfig =

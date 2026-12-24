@@ -20,6 +20,7 @@ interface HeaderProps {
   leads: Lead[];
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
+  onSelectNotification: (item: NotificationItem) => void;
   onSelectProperty: (property: Property) => void;
   onSelectLead: (lead: Lead) => void;
   onOpenMobileMenu: () => void;
@@ -43,6 +44,7 @@ export function Header({
   leads,
   notifications,
   onMarkAllRead,
+  onSelectNotification,
   onSelectProperty,
   onSelectLead,
   onOpenMobileMenu,
@@ -130,7 +132,7 @@ export function Header({
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search demo listings, IDs, buyers, or Karachi zones..."
+            placeholder="Search listings, IDs, buyers, or Karachi zones..."
             className="w-full h-9 pl-9 pr-8 rounded-lg bg-surface border border-outline-variant text-[13px] text-on-surface placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary/25"
           />
           {searchQuery && (
@@ -152,14 +154,14 @@ export function Header({
             <div className="absolute left-0 right-0 top-11 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-lg p-2 z-50 max-h-80 overflow-y-auto">
               {!hasResults ? (
                 <div className="px-3 py-4 text-center text-[13px] text-on-surface-variant">
-                  No matching demo properties or leads found for "{searchQuery}".
+                  No matching properties or leads found for "{searchQuery}".
                 </div>
               ) : (
                 <div className="space-y-2">
                   {searchResults.properties.length > 0 && (
                     <div>
                       <div className="px-2.5 py-1 text-[11px] font-semibold text-outline">
-                        Properties (Demo)
+                        Properties
                       </div>
                       {searchResults.properties.map((prop) => (
                         <button
@@ -193,7 +195,7 @@ export function Header({
                   {searchResults.leads.length > 0 && (
                     <div>
                       <div className="px-2.5 py-1 text-[11px] font-semibold text-outline">
-                        Leads CRM (Demo)
+                        Leads CRM
                       </div>
                       {searchResults.leads.map((lead) => (
                         <button
@@ -230,18 +232,14 @@ export function Header({
         </div>
       </div>
 
-      {/* Right: Demo Mode label + Notifications, Help, Profile */}
-      <div className="flex items-center gap-3 shrink-0">
-        <span className="hidden md:inline-block text-[11px] font-mono font-semibold text-secondary">
-          DEMO DATA
-        </span>
-
+      {/* Right: Live Alerts, Help, Profile */}
+      <div className="flex items-center gap-2.5 shrink-0">
         <div className="relative">
           <button
             type="button"
             onClick={() => setNotifOpen((prev) => !prev)}
             className="relative p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
-            aria-label={`Demo Notifications (${unreadCount} unread)`}
+            aria-label={`Notifications (${unreadCount} unread)`}
           >
             <Bell className="w-[18px] h-[18px]" />
             {unreadCount > 0 && (
@@ -253,45 +251,61 @@ export function Header({
             <div className="absolute right-0 top-12 w-80 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xl p-3 z-50">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-outline-variant">
                 <span className="text-[13px] font-semibold text-on-surface">
-                  Demo Notifications ({unreadCount})
+                  Alerts &amp; Activity ({unreadCount})
                 </span>
-                <button
-                  type="button"
-                  onClick={onMarkAllRead}
-                  className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Mark all read</span>
-                </button>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onMarkAllRead}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Mark all read</span>
+                  </button>
+                )}
               </div>
               <div className="space-y-1.5 max-h-72 overflow-y-auto">
-                {notifications.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onNavigate(item.targetView);
-                      setNotifOpen(false);
-                    }}
-                    className={`w-full text-left p-2.5 rounded-lg transition-colors ${
-                      item.unread
-                        ? 'bg-surface-container-low hover:bg-surface-container/60'
-                        : 'hover:bg-surface-container-low/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-semibold text-on-surface truncate">
-                        {item.title}
-                      </span>
-                      <span className="text-[11px] font-mono text-outline shrink-0 tabular-nums">
-                        {item.timeAgo}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-on-surface-variant mt-0.5 line-clamp-2">
-                      {item.detail}
-                    </p>
-                  </button>
-                ))}
+                {notifications.length === 0 ? (
+                  <div className="px-2.5 py-6 text-center text-[12px] text-on-surface-variant">
+                    You&apos;re all caught up. Overdue follow-ups, high-match leads, and recent activity appear here.
+                  </div>
+                ) : (
+                  notifications.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectNotification(item);
+                        setNotifOpen(false);
+                      }}
+                      className={`w-full text-left p-2.5 rounded-lg transition-colors border ${
+                        item.unread
+                          ? item.severity === 'alert'
+                            ? 'bg-error/5 border-error/20 hover:bg-error/10'
+                            : 'bg-surface-container-low border-transparent hover:bg-surface-container/60'
+                          : 'border-transparent hover:bg-surface-container-low/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[12px] font-semibold truncate ${
+                            item.severity === 'alert'
+                              ? 'text-error'
+                              : 'text-on-surface'
+                          }`}
+                        >
+                          {item.title}
+                        </span>
+                        <span className="text-[11px] font-mono text-outline shrink-0 tabular-nums">
+                          {item.timeAgo}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-on-surface-variant mt-0.5 line-clamp-2">
+                        {item.detail}
+                      </p>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -322,7 +336,7 @@ export function Header({
               {adminName}
             </div>
             <div className="text-[11px] font-medium text-outline leading-tight whitespace-nowrap">
-              Karachi Demo Profile
+              Karachi Workspace
             </div>
           </div>
         </button>

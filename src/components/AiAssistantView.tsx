@@ -2,16 +2,28 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
+  Check,
   CheckCircle2,
+  Copy,
   FileEdit,
   Loader2,
   RotateCcw,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import type { ActivityEvent, AiMode, Lead, Property } from '../types';
+import type { ActivityEvent, AiMode, Lead, LeadStatus, Property } from '../types';
+
+export interface AiQualificationSavePayload {
+  intentScore: number;
+  recommendedStatus?: LeadStatus;
+  summary: string;
+  nextAction: string;
+  matchedMlsIds: string[];
+  financingReadiness: string;
+}
 
 interface AiAssistantViewProps {
   properties: Property[];
@@ -20,9 +32,19 @@ interface AiAssistantViewProps {
   aiIntentThreshold: number;
   aiConfigured: boolean | null;
   aiModel?: string;
-  prefillTask?: { mode: AiMode; prompt: string } | null;
+  prefillTask?: {
+    mode: AiMode;
+    prompt: string;
+    leadId?: string;
+    propertyId?: string;
+  } | null;
   onClearPrefill: () => void;
   onLogActivity: (event: Omit<ActivityEvent, 'id' | 'timeAgo'>) => void;
+  onApplyQualification: (
+    leadId: string,
+    payload: AiQualificationSavePayload
+  ) => Promise<void>;
+  onApplyListingCopy: (propertyId: string, copyText: string) => Promise<void>;
 }
 
 interface StructuredQualification {
@@ -42,6 +64,18 @@ interface ChatTurn {
   structured?: StructuredQualification;
   mode: AiMode;
   model?: string;
+  suggestedLeadId?: string;
+  suggestedPropertyId?: string;
+}
+
+const VALID_LEAD_STATUSES: LeadStatus[] = ['New', 'Contacted', 'Qualified', 'Closed'];
+
+function parseLeadStatus(raw?: string): LeadStatus | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  return VALID_LEAD_STATUSES.find(
+    (s) => s.toLowerCase() === trimmed.toLowerCase()
+  );
 }
 
 const MAX_PROMPT_LENGTH = 4000;
@@ -109,6 +143,8 @@ export function AiAssistantView({
   prefillTask,
   onClearPrefill,
   onLogActivity,
+  onApplyQualification,
+  onApplyListingCopy,
 }: AiAssistantViewProps) {
   const { getIdToken } = useAuth();
   const [mode, setMode] = useState<AiMode>('chat');
@@ -119,6 +155,22 @@ export function AiAssistantView({
     prompt: string;
     mode: AiMode;
   } | null>(null);
+  const [activeContextLeadId, setActiveContextLeadId] = useState<string | undefined>();
+  const [activeContextPropertyId, setActiveContextPropertyId] = useState<
+    string | undefined
+  >();
+  const [selectedLeadByTurn, setSelectedLeadByTurn] = useState<Record<string, string>>(
+    {}
+  );
+  const [selectedPropertyByTurn, setSelectedPropertyByTurn] = useState<
+    Record<string, string>
+  >({});
+  const [applyStageByTurn, setApplyStageByTurn] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [savingTurnId, setSavingTurnId] = useState<string | null>(null);
+  const [savedTurnLabels, setSavedTurnLabels] = useState<Record<string, string>>({});
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([
     {
       id: 'welcome',
@@ -132,9 +184,92 @@ export function AiAssistantView({
     if (prefillTask) {
       setMode(prefillTask.mode);
       setInput(prefillTask.prompt);
+      setActiveContextLeadId(prefillTask.leadId);
+      setActiveContextPropertyId(prefillTask.propertyId);
       onClearPrefill();
     }
   }, [prefillTask, onClearPrefill]);
+
+  const handleCopyTurn = async (turn: ChatTurn) => {
+    const content = turn.structured
+      ? `Intent Score: ${turn.structured.intentScore}/100 (${turn.structured.tier} · ${turn.structured.recommendedStatus})\n\n${turn.structured.summary}\n\nFinancing: ${turn.structured.financingReadiness}\n${
+          turn.structured.matchedMlsIds.length > 0
+            ? `Matched IDs: ${turn.structured.matchedMlsIds.join(', ')}\n`
+            : ''
+        }Next Action: ${turn.structured.nextAction}`
+      : turn.text;
+
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedTurnId(turn.id);
+      setTimeout(() => {
+        setCopiedTurnId((curr) => (curr === turn.id ? null : curr));
+      }, 2000);
+    } catch {
+      setErrorMessage('Clipboard access blocked by browser. Please select and copy manually.');
+    }
+  };
+
+  const handleSaveQualification = async (turn: ChatTurn) => {
+    if (!turn.structured || savingTurnId) return;
+    const targetLeadId =
+      selectedLeadByTurn[turn.id] || turn.suggestedLeadId || leads[0]?.id;
+    if (!targetLeadId) {
+      setErrorMessage('Add a buyer lead in Leads CRM before saving this qualification.');
+      return;
+    }
+    const updateStage = applyStageByTurn[turn.id] ?? true;
+    const parsedStatus = parseLeadStatus(turn.structured.recommendedStatus);
+
+    setErrorMessage(null);
+    setSavingTurnId(turn.id);
+    try {
+      await onApplyQualification(targetLeadId, {
+        intentScore: turn.structured.intentScore,
+        recommendedStatus: updateStage ? parsedStatus : undefined,
+        summary: turn.structured.summary,
+        nextAction: turn.structured.nextAction,
+        matchedMlsIds: turn.structured.matchedMlsIds,
+        financingReadiness: turn.structured.financingReadiness,
+      });
+      setSavedTurnLabels((prev) => ({
+        ...prev,
+        [turn.id]: 'Saved to Lead',
+      }));
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to save qualification to lead.'
+      );
+    } finally {
+      setSavingTurnId(null);
+    }
+  };
+
+  const handleSaveListingCopy = async (turn: ChatTurn) => {
+    if (!turn.text.trim() || savingTurnId) return;
+    const targetPropId =
+      selectedPropertyByTurn[turn.id] || turn.suggestedPropertyId || properties[0]?.id;
+    if (!targetPropId) {
+      setErrorMessage('Add a property listing before applying generated copy.');
+      return;
+    }
+
+    setErrorMessage(null);
+    setSavingTurnId(turn.id);
+    try {
+      await onApplyListingCopy(targetPropId, turn.text);
+      setSavedTurnLabels((prev) => ({
+        ...prev,
+        [turn.id]: 'Applied to Listing',
+      }));
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to update property description.'
+      );
+    } finally {
+      setSavingTurnId(null);
+    }
+  };
 
   const activeModeConfig =
     MODE_OPTIONS.find((m) => m.id === mode) ?? MODE_OPTIONS[0];
@@ -231,17 +366,40 @@ export function AiAssistantView({
         );
       }
 
+      const matchedLead =
+        leads.find((l) => l.id === activeContextLeadId) ||
+        leads.find((l) => trimmed.toLowerCase().includes(l.name.toLowerCase()));
+      const matchedProp =
+        properties.find((p) => p.id === activeContextPropertyId) ||
+        properties.find(
+          (p) =>
+            trimmed.toLowerCase().includes(p.mlsId.toLowerCase()) ||
+            trimmed.toLowerCase().includes(p.title.toLowerCase())
+        );
+
+      const newTurnId = `a-${Date.now()}`;
       setTurns((prev) => [
         ...prev,
         {
-          id: `a-${Date.now()}`,
+          id: newTurnId,
           role: 'assistant',
           text: data.text ?? '',
           structured: data.structured,
           mode: selectedMode,
           model: data.model,
+          suggestedLeadId: matchedLead?.id,
+          suggestedPropertyId: matchedProp?.id,
         },
       ]);
+      if (matchedLead) {
+        setSelectedLeadByTurn((prev) => ({ ...prev, [newTurnId]: matchedLead.id }));
+      }
+      if (matchedProp) {
+        setSelectedPropertyByTurn((prev) => ({
+          ...prev,
+          [newTurnId]: matchedProp.id,
+        }));
+      }
 
       onLogActivity({
         isDemo: false,
@@ -375,14 +533,38 @@ export function AiAssistantView({
                   }`}
                 >
                   {turn.role === 'assistant' && (
-                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-secondary mb-1.5">
-                      {turn.id === 'welcome'
-                        ? 'EstateFlow AI Workspace'
-                        : `Gemini AI${turn.model ? ` · ${turn.model}` : ''}${
-                            turn.mode === 'valuation_estimate'
-                              ? ' · Illustrative Estimate'
-                              : ''
-                          }`}
+                    <div className="flex items-center justify-between gap-3 mb-1.5">
+                      <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-secondary">
+                        {turn.id === 'welcome'
+                          ? 'EstateFlow AI Workspace'
+                          : `Gemini AI${turn.model ? ` · ${turn.model}` : ''}${
+                              turn.mode === 'valuation_estimate'
+                                ? ' · Illustrative Estimate'
+                                : ''
+                            }`}
+                      </div>
+                      {turn.id !== 'welcome' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopyTurn(turn);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
+                          title="Copy response"
+                        >
+                          {copiedTurnId === turn.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-secondary" />
+                              <span className="text-secondary">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -424,9 +606,146 @@ export function AiAssistantView({
                           {turn.structured.nextAction}
                         </div>
                       </div>
+
+                      {leads.length > 0 && (
+                        <div className="pt-2.5 mt-2 border-t border-outline-variant/80 flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label="Select lead to save AI qualification"
+                              value={
+                                selectedLeadByTurn[turn.id] ??
+                                turn.suggestedLeadId ??
+                                leads[0]?.id ??
+                                ''
+                              }
+                              onChange={(e) =>
+                                setSelectedLeadByTurn((prev) => ({
+                                  ...prev,
+                                  [turn.id]: e.target.value,
+                                }))
+                              }
+                              className="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-[12px] text-on-surface flex-1 min-w-[160px]"
+                            >
+                              {leads.map((l) => (
+                                <option key={l.id} value={l.id}>
+                                  {l.name} ({l.zone})
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={
+                                savingTurnId === turn.id ||
+                                Boolean(savedTurnLabels[turn.id])
+                              }
+                              onClick={() => {
+                                void handleSaveQualification(turn);
+                              }}
+                              className={`h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                                savedTurnLabels[turn.id]
+                                  ? 'bg-secondary/15 text-secondary border border-secondary/25'
+                                  : 'bg-secondary hover:bg-secondary/90 text-white disabled:opacity-60'
+                              }`}
+                            >
+                              {savingTurnId === turn.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : savedTurnLabels[turn.id] ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Save className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {savedTurnLabels[turn.id] ?? 'Save to Lead'}
+                              </span>
+                            </button>
+                          </div>
+
+                          {parseLeadStatus(turn.structured.recommendedStatus) && (
+                            <label className="inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={applyStageByTurn[turn.id] ?? true}
+                                onChange={(e) =>
+                                  setApplyStageByTurn((prev) => ({
+                                    ...prev,
+                                    [turn.id]: e.target.checked,
+                                  }))
+                                }
+                                className="rounded border-outline-variant text-secondary focus:ring-secondary/30"
+                              />
+                              <span>
+                                Also update stage to{' '}
+                                <strong className="text-on-surface">
+                                  {parseLeadStatus(turn.structured.recommendedStatus)}
+                                </strong>
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="whitespace-pre-wrap">{turn.text}</div>
+                    <div className="space-y-3">
+                      <div className="whitespace-pre-wrap">{turn.text}</div>
+
+                      {turn.role === 'assistant' &&
+                        turn.id !== 'welcome' &&
+                        turn.mode === 'draft_listing' &&
+                        properties.length > 0 && (
+                          <div className="pt-2.5 border-t border-outline-variant/80 flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label="Select property to apply listing copy"
+                              value={
+                                selectedPropertyByTurn[turn.id] ??
+                                turn.suggestedPropertyId ??
+                                properties[0]?.id ??
+                                ''
+                              }
+                              onChange={(e) =>
+                                setSelectedPropertyByTurn((prev) => ({
+                                  ...prev,
+                                  [turn.id]: e.target.value,
+                                }))
+                              }
+                              className="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-[12px] text-on-surface flex-1 min-w-[180px]"
+                            >
+                              {properties.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.mlsId} · {p.title}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={
+                                savingTurnId === turn.id ||
+                                Boolean(savedTurnLabels[turn.id])
+                              }
+                              onClick={() => {
+                                void handleSaveListingCopy(turn);
+                              }}
+                              className={`h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                                savedTurnLabels[turn.id]
+                                  ? 'bg-secondary/15 text-secondary border border-secondary/25'
+                                  : 'bg-primary hover:bg-tertiary text-on-primary disabled:opacity-60'
+                              }`}
+                            >
+                              {savingTurnId === turn.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : savedTurnLabels[turn.id] ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Save className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {savedTurnLabels[turn.id] ?? 'Apply to Description'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                    </div>
                   )}
                 </div>
               </div>

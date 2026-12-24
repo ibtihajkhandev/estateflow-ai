@@ -98,7 +98,7 @@ export function AnalyticsView({
           <div className="text-[11px] font-semibold text-outline uppercase tracking-wider">
             Inventory Asking Sum
           </div>
-          <div className="font-display text-[28px] font-bold text-on-surface tabular-nums mt-1">
+          <div className="font-display text-[28px] font-bold text-on-surface tabular-nums mt-1 whitespace-nowrap">
             PKR {totalPortfolioCr.toFixed(2)} Cr
           </div>
           <div className="text-[12px] text-on-surface-variant mt-1 tabular-nums">
@@ -110,7 +110,7 @@ export function AnalyticsView({
           <div className="text-[11px] font-semibold text-outline uppercase tracking-wider">
             Average Stated Budget
           </div>
-          <div className="font-display text-[28px] font-bold text-primary tabular-nums mt-1">
+          <div className="font-display text-[28px] font-bold text-primary tabular-nums mt-1 whitespace-nowrap">
             PKR {avgLeadBudget.toFixed(2)} Cr
           </div>
           <div className="text-[12px] text-on-surface-variant mt-1 tabular-nums">
@@ -164,10 +164,13 @@ export function AnalyticsView({
               </thead>
               <tbody className="divide-y divide-outline-variant/60 text-[13px] tabular-nums">
                 {zoneStats.map((row) => (
-                  <tr key={row.zone} className="h-14">
-                    <td className="py-2.5 px-4 font-semibold text-on-surface">
+                  <tr
+                    key={row.zone}
+                    className="h-14 hover:bg-surface-container-low/60 transition-colors"
+                  >
+                    <td className="py-2.5 px-4 font-semibold text-on-surface whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-primary" />
+                        <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
                         {row.zone}
                       </span>
                     </td>
@@ -177,10 +180,10 @@ export function AnalyticsView({
                     <td className="py-2.5 px-4 font-mono text-secondary font-semibold">
                       {row.activeCount}
                     </td>
-                    <td className="py-2.5 px-4 font-mono font-bold text-primary">
+                    <td className="py-2.5 px-4 font-mono font-bold text-primary whitespace-nowrap">
                       PKR {row.totalAskingCr.toFixed(2)} Cr
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-on-surface-variant">
+                    <td className="py-2.5 px-4 font-mono text-on-surface-variant whitespace-nowrap">
                       PKR {row.avgAskingCr.toFixed(2)} Cr
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono font-semibold text-on-surface">
@@ -213,16 +216,19 @@ export function AnalyticsView({
           ) : (
             <div className="space-y-4">
               {sourceCounts.map((item) => (
-                <div key={item.source} className="space-y-1.5">
+                <div
+                  key={item.source}
+                  className="p-2 -mx-2 rounded-lg hover:bg-surface-container-low/60 transition-colors space-y-1.5"
+                >
                   <div className="flex items-center justify-between text-[13px] tabular-nums">
                     <span className="font-semibold text-on-surface">{item.source}</span>
-                    <span className="font-mono text-on-surface-variant">
+                    <span className="font-mono text-on-surface-variant whitespace-nowrap">
                       {item.count} leads ({item.pct}%)
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-primary"
+                      className="h-full rounded-full bg-primary transition-all duration-300"
                       style={{ width: `${item.pct}%` }}
                     />
                   </div>
@@ -244,16 +250,19 @@ export function AnalyticsView({
           </div>
           <div className="space-y-4">
             {stageStats.map((item) => (
-              <div key={item.stage} className="space-y-1.5">
+              <div
+                key={item.stage}
+                className="p-2 -mx-2 rounded-lg hover:bg-surface-container-low/60 transition-colors space-y-1.5"
+              >
                 <div className="flex items-center justify-between text-[13px] tabular-nums">
                   <span className="font-semibold text-on-surface">{item.stage}</span>
-                  <span className="font-mono text-on-surface-variant">
+                  <span className="font-mono text-on-surface-variant whitespace-nowrap">
                     {item.count} leads ({item.pct}%)
                   </span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-secondary"
+                    className="h-full rounded-full bg-secondary transition-all duration-300"
                     style={{ width: `${item.pct}%` }}
                   />
                 </div>

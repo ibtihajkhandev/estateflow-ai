@@ -8,6 +8,23 @@ interface PropertyImageProps {
   fallbackLabel?: string;
 }
 
+function isSafeImageSrc(value?: string): value is string {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'blob:'
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function PropertyImage({
   src,
   alt,
@@ -20,7 +37,9 @@ export function PropertyImage({
     setFailed(false);
   }, [src]);
 
-  if (!src || failed) {
+  const safeSrc = isSafeImageSrc(src) ? src : undefined;
+
+  if (!safeSrc || failed) {
     return (
       <div className="w-full h-full bg-gradient-to-br from-surface-container-low to-surface-container flex flex-col items-center justify-center p-3 text-center">
         <Building2 className="w-7 h-7 text-primary/70 mb-1.5" strokeWidth={1.6} />
@@ -35,7 +54,7 @@ export function PropertyImage({
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

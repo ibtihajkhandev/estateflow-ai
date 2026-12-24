@@ -10,6 +10,7 @@ interface VercelRequest extends IncomingMessage {
 
 const MAX_PROMPT_LENGTH = 4000;
 const MAX_CONTEXT_ITEMS = 40;
+const MAX_BODY_BYTES = 512 * 1024;
 const AI_RATE_LIMIT_MAX = 15;
 const AI_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const GOOGLE_CERTS_URL =
@@ -42,8 +43,14 @@ async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>
     return JSON.parse(req.body) as Record<string, unknown>;
   }
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new Error('Request payload too large (max 512 KB).');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf-8').trim();
   if (!raw) return {};
@@ -75,7 +82,7 @@ function getFirebaseProjectId(): string | undefined {
     return envId;
   }
 
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  const configPath = path.resolve(process.cwd(), 'firebase-config.json');
   if (fs.existsSync(configPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
@@ -273,6 +280,11 @@ function resolveGeminiHttpError(error: unknown): { status: number; message: stri
 
 function checkRateLimit(uid: string): number | null {
   const now = Date.now();
+  if (aiRequestBuckets.size > 500) {
+    for (const [k, v] of aiRequestBuckets.entries()) {
+      if (now >= v.resetAt) aiRequestBuckets.delete(k);
+    }
+  }
   const bucket = aiRequestBuckets.get(uid);
   if (!bucket || now >= bucket.resetAt) {
     aiRequestBuckets.set(uid, { count: 1, resetAt: now + AI_RATE_LIMIT_WINDOW_MS });
@@ -328,10 +340,9 @@ export default async function handler(
     try {
       const decoded = await verifyFirebaseIdToken(token, projectId);
       uid = decoded.uid;
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : 'invalid';
+    } catch {
       sendJson(res, 401, {
-        error: `Invalid or expired authentication session (${reason}). Please sign in again.`,
+        error: 'Invalid or expired authentication session. Please sign in again.',
       });
       return;
     }
@@ -345,7 +356,14 @@ export default async function handler(
       return;
     }
 
-    const body = await readJsonBody(req);
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Invalid JSON request body.';
+      sendJson(res, msg.includes('too large') ? 413 : 400, { error: msg });
+      return;
+    }
     const rawMode = body.mode;
     if (typeof rawMode !== 'string' || !VALID_MODES.has(rawMode as AiMode)) {
       sendJson(res, 400, {

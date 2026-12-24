@@ -78,7 +78,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'initials', 'name', 'segment', 'email', 'phone',
           'targetAsset', 'targetSpecs', 'zone', 'budgetPkrCr', 'budgetLabel',
-          'financingNote', 'aiMatch', 'status', 'source', 'isDemo',
+          'financingNote', 'aiMatch', 'status', 'source', 'followUpDate', 'isDemo',
           'notes', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == request.auth.uid
@@ -96,6 +96,7 @@ service cloud.firestore {
         && data.aiMatch is number && data.aiMatch >= 0 && data.aiMatch <= 100
         && data.status in ['New', 'Contacted', 'Qualified', 'Closed']
         && data.source is string && data.source.size() <= 60
+        && isValidOptionalString(data, 'followUpDate', 20)
         && data.isDemo is bool
         && data.notes is list && data.notes.size() <= 50
         && data.createdAt is timestamp
@@ -179,7 +180,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'initials', 'name', 'segment', 'email', 'phone',
           'targetAsset', 'targetSpecs', 'zone', 'budgetPkrCr', 'budgetLabel',
-          'financingNote', 'aiMatch', 'status', 'source', 'notes', 'updatedAt'
+          'financingNote', 'aiMatch', 'status', 'source', 'followUpDate', 'notes', 'updatedAt'
         ]);
       allow delete: if isValidId(leadId) && isOwner(existing().ownerId);
     }
