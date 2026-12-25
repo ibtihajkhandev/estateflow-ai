@@ -10,7 +10,8 @@
 
 ### Overview Dashboard
 
-![EstateFlow AI Overview Dashboard](./docs/media/overview.png)
+![EstateFlow AI Overview Dashboard](.<img width="1353" height="684" alt="Screenshot 2026-12-25 203921" src="https://github.com/user-attachments/assets/71c5a074-ac59-4f24-92d2-103f76862792" />
+)
 
 ### App Walkthrough Video
 
